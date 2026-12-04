@@ -4,77 +4,72 @@ Draw on the slide preview in [SlideMage](https://slidemage.org/): rectangles, el
 mouse, moved and resized with handles. The plugin writes the drawing into the slide as one block of plain TikZ, in
 millimetres from the page's top-left corner, which you can edit by hand; the next time you draw, your edits are kept.
 
-- **Draw** with the button above the preview: pick Rectangle, Ellipse or Arrow and drag, or click for a default size.
-  Positions snap to 0.5 mm.
-- **Style:** SlideMage's marker red and `thick` by default, no fill; change colour (a custom colour too) and
-  thickness per shape.
-- **Reveal steps:** a shape can appear at a later step of the slide (`\deckrevealfinal`).
-- Undo is the Source view's: every change is one undo step there.
+- **Draw** with the button above the preview: pick Rectangle (R), Ellipse (E) or Arrow (A) and drag, or click for a
+  default size. Positions snap to 0.5 mm; hold Shift for a square, a circle or a straight arrow, Alt to place freely.
+- **Change** a shape with Select (V): drag it to move it, drag a handle to resize it, nudge it 1 mm with the arrow keys
+  (5 mm with Shift), remove it with Delete.
+- **Style:** SlideMage's marker red and `thick` by default, no fill. Pick another colour (red, black, the text colour,
+  the accent blue, or any custom colour) and another thickness per shape; new shapes take the last style you picked.
+- **Reveal steps:** a shape can appear at a later step of the slide (`\deckrevealfinal`); shapes of later steps are
+  drawn faint.
+- **Undo** is the Source view's: every change is one undo step there. Esc or Done leaves drawing.
+
+The preview shows a new shape at once, as an outline, until the slide has been typeset again with it. A pinned slide
+version, or a page that is not the slide's own, cannot be drawn on; the toolbar says why.
 
 Needs SlideMage 1.2 or later.
-## Development` heading, with what your plugin does: the
-   website shows that part as the plugin's description. Keep a `## Development` section; everything from
-   there on stays on GitHub.
-6. Replace `website/icon.svg` (an SVG without scripts, or `website/icon.png`, square, at least 128 px), and
-   add up to 6 screenshots as `website/screenshots/*.png` (at most 1 MB each), if you like.
-7. Start `CHANGELOG.md` with your first version, and check that the license (`LICENSE`, GPL-3.0-or-later
-   here) is the one you want; it must be GPL-compatible.
-
-Then release (below) and [submit the plugin](https://slidemage.org/plugins/submit/).
 
 ## Development
 
-`python build.py --check` checks the plugin against the catalogue's conventions: `plugin.toml`, the package
-and its `activate(host)`, the imports, no compiled files, and a `CHANGELOG.md` entry for the version. The
-**Check** workflow runs it on every push.
+### What the plugin writes
 
-`python build.py` checks and then builds `dist/<id>-<version>.smplugin` (a zip of `plugin.toml`, `LICENSE`
-and the package) and its `.sha256`. The build is reproducible: the same files always give the same hash.
+One block per slide, right after the frame's opening line:
 
-`tests/test_smoke.py` loads the plugin through SlideMage's own loader. Run it against a SlideMage checkout:
-`PYTHONPATH=<SlideMage>/src:. python -m pytest -q`. Add your own tests beside it.
-
-### Looking like SlideMage
-
-Build your UI from the host's widgets (`host.Card`, `host.Chip(..., mono=True)`, `host.Label`,
-`host.IconButton(..., faint=True)` with `set_faint`); they follow the app's theme by themselves. For
-anything you style or paint yourself, read the values from `host.theme()` rather than writing numbers:
-
-```python
-t = host.theme()
-layout.setContentsMargins(t.space_xl, t.space_xl, t.space_xl, t.space_xl)
-layout.setSpacing(t.space_md)
-title.setStyleSheet(f"QLabel#myTitle {{ font-size: {t.font_heading}px; color: {t.text}; }}")
-button.setIcon(host.icon("refresh", t.text_2))
-dot_color = t.accents["teal"]          # categories; red and amber mean error and warning
-host.on_theme_changed(lambda tokens: restyle(tokens))   # repaint when the user switches light/dark
+```latex
+\begin{standardframe}{Title}
+	% TikZ drawing (the TikZ drawing plugin reads and writes this block; plain TikZ, edit freely)
+	\vbox to 0pt{\vss\begin{tikzpicture}[remember picture, overlay,
+			shift={(current page.north west)}, x=1mm, y=-1mm, c_custom_red, thick]
+		\draw (20,30) rectangle (60,50);
+		\draw[very thick] (95,40) ellipse [x radius=15, y radius=8];
+		\deckrevealfinal[2]{\draw[->, black] (60,40) -- (80,40);}
+	\end{tikzpicture}}
+	...
 ```
 
-Style only your own object names (`setObjectName("myTitle")`); SlideMage's internal ones are not API.
-These need `requires_slidemage = ">=0.14.36"`. SlideMage's plugin guide (`docs/PLUGIN_GUIDE.md`) has the
-full list.
-See the [SlideMage design handbook](https://github.com/SlideMage/SlideMage/tree/main/docs/design-handbook) for
-colour roles, scales and themed widget examples.
+The block takes no room on the slide. Coordinates are millimetres from the top-left corner, y pointing down. A line
+the plugin does not understand is kept as it is, and a line you edited is rewritten only when you change that shape.
+A custom colour gets a `\definecolor{tdraw-RRGGBB}{HTML}{RRGGBB}` line, kept while a shape uses it. If the opening
+of the block is changed beyond recognition, the plugin leaves the slide alone and says so.
 
-### Logging
+### Layout
 
-`host.log(message, level="info")` writes to SlideMage's own log, under the area `plugins.<id>`; `level` is
-`"debug"`, `"info"`, `"warning"` or `"error"`. `host.debug_enabled()` says whether the user has turned the
-debug log on. Both need `requires_slidemage = ">=0.13.5"`. Check `debug_enabled()` before building an
-expensive debug line, so the plugin stays quiet while the user has it off:
+Everything but `overlay.py` (the Qt overlay) is pure Python: `model.py` (shapes and styles), `geometry.py` (mm and
+pixels, snapping, hits and handles), `tikz_write.py` and `tikz_read.py` (one TikZ line per shape, both ways) and
+`source_block.py` (finding, inserting, rewriting and removing the block in a slide's text).
 
-```python
-if host.debug_enabled():
-    host.log(f"loaded {len(items)} items", level="debug")
+### Tests
+
+Run them against a SlideMage checkout (1.2 or later):
+
+```
+PYTHONPATH=<SlideMage>/src:. QT_QPA_PLATFORM=offscreen python -m pytest -q
 ```
 
-### Releasing a version
+- `test_geometry.py`, `test_write_read.py`, `test_source_block.py`: the pure parts.
+- `test_overlay.py`: the overlay with a stand-in host and synthetic mouse and key events.
+- `test_smoke.py`, `test_in_slidemage.py`: SlideMage's own loader, a real Preview pane and the real host; a drag
+  lands in the slide file.
+- `test_compile.py`: the block through real LuaLaTeX, by SlideMage's own preview render (skipped without latexmk
+  and lualatex): every shape lands at its millimetres, a reveal step shows from that step only, and the slide's text
+  does not move.
 
-1. Raise `version` in `plugin.toml` and add a line to the end of `CHANGELOG.md`:
-   `v1.2.0 (2026-11-02, reason): What changed.`
-2. Commit, then tag and push: `git tag v1.2.0 && git push origin v1.2.0`.
-3. The **Release** workflow checks that the tag matches the version, builds the asset and publishes the
-   GitHub release with it.
+### Building and releasing
 
-A published version never changes: never replace or delete its asset; a fix is a new version. Drafts and
-pre-releases are not listed in the catalogue.
+`python build.py --check` checks the plugin against the catalogue's conventions; the **Check** workflow runs it on
+every push. `python build.py` builds `dist/tikz-draw-<version>.smplugin` and its `.sha256`; install that file in
+SlideMage with Settings → Extensions → *Install from file…*, or point `SLIDEMAGE_PLUGIN_PATH` at this folder to run it from source.
+
+To release, raise `version` in `plugin.toml`, add its line at the end of `CHANGELOG.md`, commit, then tag and push
+`v<version>`: the **Release** workflow builds the asset and publishes the GitHub release. A published version never
+changes; a fix is a new version.
