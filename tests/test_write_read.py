@@ -8,7 +8,7 @@ from dataclasses import replace
 import pytest
 
 from tikz_draw import geometry as g
-from tikz_draw.model import Arrow, Drawing, Ellipse, Rect, Reveal, Style, Unknown
+from tikz_draw.model import line_width, width_pt, Arrow, Drawing, Ellipse, Rect, Reveal, Style, Unknown
 from tikz_draw.tikz_read import read_block, read_line, write_block
 from tikz_draw.tikz_write import fmt, new_block, with_custom_color, write_line
 
@@ -55,7 +55,17 @@ def test_spellings_and_units_are_read():
     assert read_line("\\draw (5,5) ellipse [radius=3];") == Ellipse(5, 5, 3, 3)
     assert read_line("\\draw (5,5) ellipse [y radius=2, x radius=4];") == Ellipse(5, 5, 4, 2)
     assert read_line("\\draw[dashed, blue!50, ->] (0,0)--(1,2);") == Arrow(0, 0, 1, 2, Style("blue!50", None, ("dashed",)))
-    assert read_line("\\draw[line width=2pt] (0,0) rectangle (1,1);").style.extra == ("line width=2pt",)
+    assert read_line("\\draw[line width=2pt] (0,0) rectangle (1,1);").style == Style(None, "line width=2pt")
+    assert read_line("\\draw[line width = 0.8pt] (0,0) rectangle (1,1);").style == Style(None, "thick")
+
+
+def test_a_thickness_set_by_number_round_trips():
+    shape = Rect(0, 0, 10, 10, Style(None, line_width(1.5)))
+    line = write_line(shape)
+    assert "line width=1.5pt" in line and read_line(line) == shape
+    assert line_width(1.2) == "very thick" and width_pt("line width=1.5pt") == 1.5 and width_pt(None) == 0.8
+    with pytest.raises(ValueError):
+        Style(None, "line width=wide")
 
 
 def test_reveal_wrappers_are_read_and_written():

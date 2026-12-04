@@ -15,7 +15,7 @@ from PySide6.QtGui import QIcon  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 
 from tikz_draw.model import Ellipse, Rect, Style  # noqa: E402
-from tikz_draw.overlay import DrawOverlay  # noqa: E402
+from tikz_draw.overlay import DrawOverlay, paint_color  # noqa: E402
 from tikz_draw.source_block import drawing_of  # noqa: E402
 
 SLIDE = "\\setSlideVersion{1-0-0}\n\\begin{standardframe}{T}\n\tText.\n\\end{standardframe}\n"
@@ -83,10 +83,10 @@ class Context:
         self.closed = True
 
 
-def page(editable=True, rendered=None, step=None):
+def page(editable=True, rendered=None, step=None, colors=None):
     return SimpleNamespace(slide=Path("slides/abc-EN-T-current.tex"), editable=editable,
                            reason="" if editable else "A pinned version cannot be drawn on.", size_pt=PAGE_PT,
-                           rendered_text=rendered, step=step)
+                           rendered_text=rendered, step=step, colors=colors or {})
 
 
 @pytest.fixture
@@ -182,3 +182,34 @@ def test_what_the_image_shows_is_not_painted_again(qapp):
     assert widget._shown_by_image(widget.drawing.items[0])
     assert widget._shown_by_image(Rect(20, 30, 60, 50)) and not widget._shown_by_image(Rect(20, 30, 60, 50, Style("black")))
     widget.close()
+
+
+def checked(menu):
+    return [action.text() for action in menu.actions() if action.isChecked()]
+
+
+def test_the_colour_menu_offers_the_deck_colours_and_ticks_the_current_one(qapp):
+    deck = {"c_text": "#111111", "c_canvas": "#ffffff", "c_primary_highlight": "#ffd500", "c_secondary_green": "#00aa00"}
+    host = Host(SLIDE)
+    widget = DrawOverlay(host, Context(page(colors=deck)))
+    labels = [action.text() for action in widget.color_menu().actions()]
+    assert labels[:5] == ["Red", "Black", "Text", "Primary highlight", "Secondary green"] and "Canvas" not in labels
+    assert checked(widget.color_menu()) == ["Red"]
+    widget.set_color("c_primary_highlight")
+    assert checked(widget.color_menu()) == ["Primary highlight"]
+    assert paint_color("c_primary_highlight", widget.drawing, "#000000", widget.page).name() == "#ffd500"
+    assert paint_color("c_primary_highlight", widget.drawing, "#000000", page()).name() == "#0066cc"   # SlideMage 1.2
+    widget.close()
+
+
+def test_the_width_menu_shows_points_ticks_the_current_and_takes_any_number(overlay, monkeypatch):
+    widget, host = overlay
+    assert [a.text() for a in widget.width_menu().actions() if a.text()][:4] == ["0.4 pt", "0.8 pt", "1.2 pt", "1.6 pt"]
+    assert checked(widget.width_menu()) == ["0.8 pt"]
+    monkeypatch.setattr(QtWidgets.QInputDialog, "getDouble", staticmethod(lambda *a, **k: (2.5, True)))
+    widget._other_width()
+    assert widget.style.thickness == "line width=2.5pt" and checked(widget.width_menu()) == ["2.5 pt"]
+    widget.set_tool("rect")
+    drag(widget, px(20, 30), px(60, 50))
+    assert "\\draw[line width=2.5pt] (20,30) rectangle (60,50);" in host.text
+    assert widget.close_button.text() == "close"

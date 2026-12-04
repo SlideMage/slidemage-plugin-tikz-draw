@@ -8,11 +8,13 @@ millimetres from the page's top-left corner, which you can edit by hand; the nex
   default size. Positions snap to 0.5 mm; hold Shift for a square, a circle or a straight arrow, Alt to place freely.
 - **Change** a shape with Select (V): drag it to move it, drag a handle to resize it, nudge it 1 mm with the arrow keys
   (5 mm with Shift), remove it with Delete.
-- **Style:** SlideMage's marker red and `thick` by default, no fill. Pick another colour (red, black, the text colour,
-  the accent blue, or any custom colour) and another thickness per shape; new shapes take the last style you picked.
+- **Style:** SlideMage's marker red and `thick` (0.8 pt) by default, no fill. Pick another colour (red, black, any of
+  the deck's theme colours, or a custom colour) and another thickness (shown as lines of that width, or any number of
+  points under Other…) per shape; the menus tick the current choice, and new shapes take the last style you picked.
+  Theme colours show as the deck's theme sets them (with SlideMage 1.3 or later; before that, SlideMage's defaults).
 - **Reveal steps:** a shape can appear at a later step of the slide (`\deckrevealfinal`); shapes of later steps are
   drawn faint.
-- **Undo** is the Source view's: every change is one undo step there. Esc or Done leaves drawing.
+- **Undo** is the Source view's: every change is one undo step there. Esc or the close button (X) leaves drawing.
 
 The preview shows a new shape at once, as an outline, until the slide has been typeset again with it. A pinned slide
 version, or a page that is not the slide's own, cannot be drawn on; the toolbar says why.

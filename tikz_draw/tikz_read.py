@@ -12,7 +12,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-from .model import THICKNESSES, Arrow, Drawing, Ellipse, Item, Rect, Reveal, Style, Unknown
+from .model import LINE_WIDTH_RE, THICKNESSES, line_width, Arrow, Drawing, Ellipse, Item, Rect, Reveal, Style, Unknown
 
 TO_MM = {"": 1.0, "mm": 1.0, "cm": 10.0, "in": 25.4, "bp": 25.4 / 72, "pt": 25.4 / 72.27}
 NUMBER = r"-?(?:\d+\.?\d*|\.\d+)"
@@ -96,6 +96,8 @@ def _style(opts: list[str], arrow: bool) -> Style | None:
             continue
         if opt in THICKNESSES and thickness is None:
             thickness = opt
+        elif thickness is None and (width := LINE_WIDTH_RE.fullmatch(opt)):
+            thickness = line_width(float(width.group(1)))
         elif color is None and COLOR_RE.match(opt) and opt not in NOT_COLORS:
             color = opt
         else:
