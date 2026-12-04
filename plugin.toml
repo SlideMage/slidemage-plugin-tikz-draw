@@ -1,0 +1,15 @@
+id = "example"
+name = "Example"
+version = "0.1.0"
+api_version = 1
+requires_slidemage = ">=1.0"
+summary = "One sentence on what the plugin does, at most 120 characters."
+author = "Your Name"
+homepage = "https://github.com/OWNER/slidemage-plugin-example"
+license = "GPL-3.0-or-later"
+needs = []
+network = []
+# Optional (SlideMage 1.1 and later; older versions ignore them): TeX packages beyond SlideMage's own, which it offers
+# to install, and programs the plugin starts, which it names when they are missing. Keep them above any [table].
+# needs_tex = [{file = "biblatex-chicago.sty", package = "biblatex-chicago"}]
+# needs_programs = ["pandoc"]
