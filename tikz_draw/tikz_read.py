@@ -1,0 +1,225 @@
+# SPDX-FileCopyrightText: 2026 Stefan Palan
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""The slide's TikZ block back into a Drawing, leniently. Pure Python, no Qt.
+
+A body line is a shape when it is one of the writer's three forms (spaces, option order, units mm/cm/pt/bp/in, the
+"ellipse (a and b)" and "circle" spellings allowed), with or without \\deckrevealfinal[n]{...}, \\deckreveal[n]{...}
+or \\visible<n->{...} around it. Any other line becomes an Unknown item, written back unchanged: the editor never
+loses what it does not understand. A coordinate with a unit is TikZ's own: y counts upwards then.
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+
+from .model import THICKNESSES, Arrow, Drawing, Ellipse, Item, Rect, Reveal, Style, Unknown
+
+TO_MM = {"": 1.0, "mm": 1.0, "cm": 10.0, "in": 25.4, "bp": 25.4 / 72, "pt": 25.4 / 72.27}
+NUMBER = r"-?(?:\d+\.?\d*|\.\d+)"
+LENGTH = rf"({NUMBER})\s*(mm|cm|in|bp|pt)?"
+POINT = rf"\(\s*{LENGTH}\s*,\s*{LENGTH}\s*\)"
+RECT_RE = re.compile(rf"{POINT}\s*rectangle\s*{POINT}\s*\Z")
+ARROW_RE = re.compile(rf"{POINT}\s*--\s*{POINT}\s*\Z")
+ELLIPSE_OPTS_RE = re.compile(rf"{POINT}\s*ellipse\s*\[(.*)\]\s*\Z")
+ELLIPSE_AND_RE = re.compile(rf"{POINT}\s*ellipse\s*\(\s*{LENGTH}\s+and\s+{LENGTH}\s*\)\s*\Z")
+CIRCLE_OPTS_RE = re.compile(rf"{POINT}\s*circle\s*\[\s*radius\s*=\s*{LENGTH}\s*\]\s*\Z")
+CIRCLE_PAREN_RE = re.compile(rf"{POINT}\s*circle\s*\(\s*{LENGTH}\s*\)\s*\Z")
+RADIUS_RE = re.compile(rf"\s*(x radius|y radius|radius)\s*=\s*{LENGTH}\s*\Z")
+WRAP_RE = re.compile(r"\\(deckrevealfinal|deckreveal)\s*\[\s*(\d+)\s*\]\s*\{(.*)\}\s*\Z")
+VISIBLE_RE = re.compile(r"\\visible\s*<\s*(\d+)\s*-\s*>\s*\{(.*)\}\s*\Z")
+DEFINECOLOR_RE = re.compile(r"\\definecolor\s*\{([^}]+)\}\s*\{HTML\}\s*\{([0-9A-Fa-f]{6})\}\s*\Z")
+COLOR_RE = re.compile(r"[A-Za-z][\w-]*(?:!\d+(?:![A-Za-z][\w-]*)?)*\Z")
+NOT_COLORS = {"dashed", "dotted", "solid", "double", "transform", "draw", "fill", "ultra", "very", "rounded",
+              "sharp", "smooth", "overlay", "help", "lines"}
+
+
+def _mm(value: str, unit: str | None) -> float:
+    return float(value) * TO_MM[unit or ""]
+
+
+def _point(groups: tuple, start: int) -> tuple[float, float]:
+    """A coordinate's (x, y) in the block's mm: a length with a unit is TikZ's own, upwards."""
+    xv, xu, yv, yu = groups[start:start + 4]
+    x = _mm(xv, xu)
+    y = -_mm(yv, yu) if yu else _mm(yv, yu)
+    return x, y
+
+
+def split_options(text: str) -> list[str]:
+    """Comma-separated options at brace/bracket depth 0, stripped; empty ones dropped."""
+    parts, depth, current = [], 0, []
+    for char in text:
+        if char in "{[(":
+            depth += 1
+        elif char in "}])":
+            depth -= 1
+        if char == "," and depth == 0:
+            parts.append("".join(current).strip())
+            current = []
+        else:
+            current.append(char)
+    parts.append("".join(current).strip())
+    return [p for p in parts if p]
+
+
+def _draw_parts(command: str) -> tuple[list[str], str] | None:
+    """(options, path) of a "\\draw[...] path;" command, None if it is not one."""
+    match = re.match(r"\\draw\b\s*", command)
+    if not match or not command.rstrip().endswith(";"):
+        return None
+    rest = command[match.end():].rstrip()[:-1]
+    opts: list[str] = []
+    if rest.startswith("["):
+        depth = 0
+        for i, char in enumerate(rest):
+            depth += char == "["
+            depth -= char == "]"
+            if depth == 0:
+                opts, rest = split_options(rest[1:i]), rest[i + 1:]
+                break
+        else:
+            return None
+    if ";" in rest:
+        return None         # two commands on one line
+    return opts, rest.strip()
+
+
+def _style(opts: list[str], arrow: bool) -> Style | None:
+    """The Style of the options; None when they do not fit the kind (an arrow needs exactly "->")."""
+    color = thickness = None
+    extra = []
+    has_tip = "->" in opts
+    if has_tip != arrow:
+        return None
+    for opt in opts:
+        if opt == "->":
+            continue
+        if opt in THICKNESSES and thickness is None:
+            thickness = opt
+        elif color is None and COLOR_RE.match(opt) and opt not in NOT_COLORS:
+            color = opt
+        else:
+            extra.append(opt)
+    return Style(color, thickness, tuple(extra))
+
+
+def _shape(command: str, reveal: Reveal | None, line: str) -> Item | None:
+    parts = _draw_parts(command)
+    if parts is None:
+        return None
+    opts, path = parts
+    if match := ARROW_RE.match(path):
+        style = _style(opts, arrow=True)
+        if style is None:
+            return None
+        (x1, y1), (x2, y2) = _point(match.groups(), 0), _point(match.groups(), 4)
+        return Arrow(x1, y1, x2, y2, style, reveal, line)
+    style = _style(opts, arrow=False)
+    if style is None:
+        return None
+    if match := RECT_RE.match(path):
+        (x1, y1), (x2, y2) = _point(match.groups(), 0), _point(match.groups(), 4)
+        return Rect(x1, y1, x2, y2, style, reveal, line)
+    radii = None
+    if match := ELLIPSE_AND_RE.match(path):
+        g = match.groups()
+        radii = abs(_mm(g[4], g[5])), abs(_mm(g[6], g[7]))
+    elif match := (CIRCLE_OPTS_RE.match(path) or CIRCLE_PAREN_RE.match(path)):
+        g = match.groups()
+        radii = (abs(_mm(g[4], g[5])),) * 2
+    elif match := ELLIPSE_OPTS_RE.match(path):
+        found = {}
+        for opt in split_options(match.group(5)):
+            radius = RADIUS_RE.match(opt)
+            if radius is None:
+                return None
+            name, value, unit = radius.groups()
+            for key in (("x radius", "y radius") if name == "radius" else (name,)):
+                found[key] = abs(_mm(value, unit))
+        if set(found) != {"x radius", "y radius"}:
+            return None
+        radii = found["x radius"], found["y radius"]
+    if radii is None:
+        return None
+    cx, cy = _point(match.groups(), 0)
+    return Ellipse(cx, cy, radii[0], radii[1], style, reveal, line)
+
+
+def read_line(line: str) -> Item:
+    """One body line (indentation ignored) as a shape, or as an Unknown line kept as written."""
+    text = line.strip()
+    reveal, command = None, text
+    wrap, visible = WRAP_RE.match(text), VISIBLE_RE.match(text)
+    step = int(wrap.group(2)) if wrap else int(visible.group(1)) if visible else None
+    if step is not None and step < 1:
+        return Unknown(text)
+    if wrap:
+        reveal, command = Reveal(step, wrap.group(1)), wrap.group(3).strip()
+    elif visible:
+        reveal, command = Reveal(step, "visible"), visible.group(2).strip()
+    shape = _shape(command, reveal, text)
+    return shape if shape is not None else Unknown(text)
+
+
+@dataclass(frozen=True)
+class Block:
+    """A block's text in three parts: `opening` up to and with the picture's options, `drawing` the body read,
+    `closing` from \\end{tikzpicture} on; `indent` is the body's indentation. Opening and closing are kept as written
+    (picture options changed by hand stay)."""
+
+    opening: str
+    drawing: Drawing
+    closing: str
+    indent: str
+
+
+def read_block(text: str) -> Block | None:
+    """The block's parts, None when `text` has no \\begin{tikzpicture}[...] ... \\end{tikzpicture} to read."""
+    begin = text.find("\\begin{tikzpicture}")
+    end = text.rfind("\\end{tikzpicture}")
+    if begin < 0 or end < begin:
+        return None
+    position = begin + len("\\begin{tikzpicture}")
+    while position < len(text) and text[position] in " \t":
+        position += 1
+    if position < len(text) and text[position] == "[":
+        depth = 0
+        for i in range(position, end):
+            depth += text[i] == "["
+            depth -= text[i] == "]"
+            if depth == 0:
+                position = i + 1
+                break
+        else:
+            return None
+    newline = text.find("\n", position)
+    body_start = newline + 1 if 0 <= newline < end else position
+    line_start = text.rfind("\n", 0, end) + 1
+    closing_start = line_start if not text[line_start:end].strip() else end
+    body = text[body_start:closing_start]
+    if not body.strip() and closing_start == end:
+        body = text[position:end]
+    items: list[Item] = []
+    colors: list[tuple[str, str]] = []
+    indent = None
+    for raw in body.split("\n"):
+        if not raw.strip():
+            continue
+        if indent is None:
+            indent = raw[:len(raw) - len(raw.lstrip())]
+        if match := DEFINECOLOR_RE.match(raw.strip()):
+            colors.append((match.group(1), match.group(2).upper()))
+            continue
+        items.append(read_line(raw))
+    opening_indent = text[:begin].rsplit("\n", 1)[-1]
+    opening_indent = opening_indent[:len(opening_indent) - len(opening_indent.lstrip())]
+    return Block(text[:body_start], Drawing(tuple(items), tuple(colors)), text[closing_start:],
+                 indent if indent is not None else opening_indent + "\t")
+
+
+def write_block(block: Block, drawing: Drawing) -> str:
+    """`block`'s text with `drawing` as its body: the opening and closing as they were."""
+    from .tikz_write import body_lines
+    body = "".join(block.indent + line + "\n" for line in body_lines(drawing))
+    opening = block.opening if block.opening.endswith("\n") else block.opening + "\n"
+    return opening + body + block.closing

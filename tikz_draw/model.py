@@ -53,6 +53,7 @@ class Rect:
     y2: float
     style: Style = field(default_factory=Style)
     reveal: Reveal | None = None
+    line: str | None = field(default=None, compare=False)    # as read; written back while it still reads as this
 
     @property
     def box(self) -> tuple[float, float, float, float]:
@@ -68,6 +69,7 @@ class Ellipse:
     ry: float
     style: Style = field(default_factory=Style)
     reveal: Reveal | None = None
+    line: str | None = field(default=None, compare=False)    # as read; written back while it still reads as this
 
     @property
     def box(self) -> tuple[float, float, float, float]:
@@ -82,6 +84,7 @@ class Arrow:
     y2: float
     style: Style = field(default_factory=Style)
     reveal: Reveal | None = None
+    line: str | None = field(default=None, compare=False)    # as read; written back while it still reads as this
 
     @property
     def box(self) -> tuple[float, float, float, float]:

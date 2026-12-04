@@ -1,0 +1,112 @@
+# SPDX-FileCopyrightText: 2026 Stefan Palan
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""A Drawing as the slide's TikZ block. Pure Python, no Qt.
+
+    % TikZ drawing (the TikZ drawing plugin reads and writes this block; plain TikZ, edit freely)
+    \\vbox to 0pt{\\vss\\begin{tikzpicture}[remember picture, overlay,
+            shift={(current page.north west)}, x=1mm, y=-1mm, c_custom_red, thick]
+        \\definecolor{tdraw-3366CC}{HTML}{3366CC}
+        \\draw (20,30) rectangle (60,50);
+        \\draw[very thick] (95,40) ellipse [x radius=15, y radius=8];
+        \\deckrevealfinal[2]{\\draw[->, black] (60,40) -- (80,40);}
+    \\end{tikzpicture}}
+
+A shape read from the block and not changed since is written back as it was (its `line`); a custom colour no shape
+or kept line uses any more is dropped.
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import replace
+
+from .model import Arrow, Drawing, Ellipse, Item, Rect, Unknown
+
+COMMENT = "% TikZ drawing (the TikZ drawing plugin reads and writes this block; plain TikZ, edit freely)"
+OPTIONS = "remember picture, overlay,"
+OPTIONS_2 = "shift={(current page.north west)}, x=1mm, y=-1mm, c_custom_red, thick]"
+CUSTOM_PREFIX = "tdraw-"
+
+
+def fmt(value: float) -> str:
+    """A coordinate as the block writes it: at most three decimals, no trailing zeros, never "-0"."""
+    text = f"{value:.3f}".rstrip("0").rstrip(".")
+    return "0" if text in ("-0", "") else text
+
+
+def options(item: Item) -> list[str]:
+    style = item.style
+    found = ["->"] if isinstance(item, Arrow) else []
+    if style.color is not None:
+        found.append(style.color)
+    if style.thickness is not None:
+        found.append(style.thickness)
+    return found + list(style.extra)
+
+
+def draw_command(item: Item) -> str:
+    """The shape's \\draw command, without a reveal wrapper."""
+    opts = options(item)
+    head = "\\draw" + (f"[{', '.join(opts)}]" if opts else "")
+    if isinstance(item, Rect):
+        path = f"({fmt(item.x1)},{fmt(item.y1)}) rectangle ({fmt(item.x2)},{fmt(item.y2)})"
+    elif isinstance(item, Ellipse):
+        path = f"({fmt(item.cx)},{fmt(item.cy)}) ellipse [x radius={fmt(item.rx)}, y radius={fmt(item.ry)}]"
+    elif isinstance(item, Arrow):
+        path = f"({fmt(item.x1)},{fmt(item.y1)}) -- ({fmt(item.x2)},{fmt(item.y2)})"
+    else:
+        raise TypeError(f"not a shape: {item!r}")
+    return f"{head} {path};"
+
+
+def write_line(item: Item) -> str:
+    """One line of the block's body (without indentation)."""
+    if isinstance(item, Unknown):
+        return item.text
+    if item.line is not None:
+        from .tikz_read import read_line     # the reader and writer use each other only here
+        if read_line(item.line) == item:
+            return item.line
+    command = draw_command(item)
+    reveal = item.reveal
+    if reveal is None:
+        return command
+    if reveal.macro == "visible":
+        return f"\\visible<{reveal.step}->{{{command}}}"
+    return f"\\{reveal.macro}[{reveal.step}]{{{command}}}"
+
+
+def _uses(text: str, name: str) -> bool:
+    return re.search(rf"(?<![\w-]){re.escape(name)}(?![\w-])", text) is not None
+
+
+def body_lines(drawing: Drawing) -> list[str]:
+    """The body: the custom colours still in use, then one line per item."""
+    lines = [write_line(item) for item in drawing.items]
+    used = [(name, rgb) for name, rgb in drawing.colors if any(_uses(line, name) for line in lines)]
+    return [f"\\definecolor{{{name}}}{{HTML}}{{{rgb}}}" for name, rgb in used] + lines
+
+
+def new_block(drawing: Drawing, indent: str = "\t") -> str:
+    """The whole block for a slide that has none: the comment line, the picture, the body, indented by `indent`
+    (the frame's content indentation); no line break at the end."""
+    inner = indent + "\t"
+    lines = [indent + COMMENT, f"{indent}\\vbox to 0pt{{\\vss\\begin{{tikzpicture}}[{OPTIONS}",
+             f"{inner}\t{OPTIONS_2}"]
+    lines += [inner + line for line in body_lines(drawing)]
+    lines.append(f"{indent}\\end{{tikzpicture}}}}")
+    return "\n".join(lines)
+
+
+def custom_color(rgb: str) -> str:
+    """The name of the custom colour RRGGBB ("3366CC" -> "tdraw-3366CC")."""
+    if not re.fullmatch(r"[0-9A-Fa-f]{6}", rgb):
+        raise ValueError(f"not an RRGGBB colour: {rgb!r}")
+    return CUSTOM_PREFIX + rgb.upper()
+
+
+def with_custom_color(drawing: Drawing, rgb: str) -> tuple[Drawing, str]:
+    """The drawing defining the custom colour RRGGBB (unchanged if it does), and its name."""
+    name = custom_color(rgb)
+    if any(existing == name for existing, _ in drawing.colors):
+        return drawing, name
+    return replace(drawing, colors=drawing.colors + ((name, rgb.upper()),)), name
