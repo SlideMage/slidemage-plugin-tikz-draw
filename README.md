@@ -1,26 +1,18 @@
-# SlideMage plugin template
+# TikZ drawing
 
-A starting point for a [SlideMage](https://slidemage.org/) plugin. It has the layout,
-the build and the release workflow the plugin catalogue expects; the
-[conventions](https://slidemage.org/plugins/submit/) explain each rule.
+Draw on the slide preview in [SlideMage](https://slidemage.org/): rectangles, ellipses and arrows, placed with the
+mouse, moved and resized with handles. The plugin writes the drawing into the slide as one block of plain TikZ, in
+millimetres from the page's top-left corner, which you can edit by hand; the next time you draw, your edits are kept.
 
-> SlideMage doesn't load plugins yet. The plugin API (`slidemage.plugin_api`) will be documented with the
-> first SlideMage release that supports plugins.
+- **Draw** with the button above the preview: pick Rectangle, Ellipse or Arrow and drag, or click for a default size.
+  Positions snap to 0.5 mm.
+- **Style:** SlideMage's marker red and `thick` by default, no fill; change colour (a custom colour too) and
+  thickness per shape.
+- **Reveal steps:** a shape can appear at a later step of the slide (`\deckrevealfinal`).
+- Undo is the Source view's: every change is one undo step there.
 
-## Using this template
-
-1. **Use this template → Create a new repository**, named `slidemage-plugin-<id>`. Choose an id that is
-   2–32 lowercase letters, digits or hyphens, starting with a letter; it never changes.
-2. Rename the package folder `example/` to your id, with hyphens as underscores (id `my-plugin`, folder
-   `my_plugin/`).
-3. Fill in `plugin.toml`: every field, including `needs` (what the user must have) and `network` (everything
-   the plugin contacts). SlideMage shows both before a user installs the plugin. If the plugin needs TeX packages
-   beyond SlideMage's own or starts a program, add `needs_tex` and `needs_programs` (commented out in
-   `plugin.toml`; SlideMage's PLUGIN_GUIDE.md, "TeX packages and programs your plugin needs"): SlideMage 1.1
-   and later check for them and offer to install missing TeX packages.
-4. Write the plugin in the package. Import only `slidemage.plugin_api`, the Python standard library, PySide6
-   and your own modules, and keep it pure Python.
-5. Replace the top of this README, up to the `## Development` heading, with what your plugin does: the
+Needs SlideMage 1.2 or later.
+## Development` heading, with what your plugin does: the
    website shows that part as the plugin's description. Keep a `## Development` section; everything from
    there on stays on GitHub.
 6. Replace `website/icon.svg` (an SVG without scripts, or `website/icon.png`, square, at least 128 px), and
