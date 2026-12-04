@@ -1,3 +1,3 @@
-# Example release history
+# TikZ drawing release history
 
-v0.1.0 (2026-10-27, first release): What this version adds or changes, in a sentence or two.
+v0.1.0 (unreleased, first release): Draw rectangles, ellipses and arrows on the slide preview; the slide gets one plain TikZ block you can edit by hand.
