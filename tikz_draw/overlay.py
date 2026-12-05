@@ -5,8 +5,10 @@ into changes of the slide's TikZ block, one Source-view undo step per finished g
 
 What it paints: a shape the rendered page already shows as it is (the same shape in the drawing of the text the page
 was rendered from) is left to the image; every other shape, a new one or one moved since, is a ghost, an outline in
-its own colour, until the next render shows it. Shapes hidden on the reveal step the page shows are faint. The
-selected shape gets its handles.
+its own colour with its arrow tips as TikZ draws them (tips.py), until the next render shows it. After each change it
+asks SlideMage to render the slide again (PreviewToolContext.render, SlideMage 1.3; older versions render when the
+user has rendering after each save on). Shapes hidden on the reveal step the page shows are faint. The selected
+shape gets its handles.
 """
 from __future__ import annotations
 
@@ -14,13 +16,14 @@ import math
 from dataclasses import replace
 
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap, QPolygonF
+from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPainterPathStroker, QPen, QPixmap, QTransform
 from PySide6.QtWidgets import (QColorDialog, QFrame, QHBoxLayout, QInputDialog, QLabel, QMenu, QToolButton, QVBoxLayout,
                                QWidget)
 
 from . import geometry as g
-from .model import (DEFAULT_COLOR, DEFAULT_THICKNESS, MENU_THICKNESSES, Arrow, Drawing, Ellipse, Rect, Style, line_width,
-                    reveal_for, width_pt)
+from .model import (DEFAULT_COLOR, DEFAULT_THICKNESS, DEFAULT_TIP, MENU_THICKNESSES, TIP_LABELS, TIPS, Arrow, Drawing,
+                    Ellipse, Rect, Style, line_width, reveal_for, width_pt)
+from .tips import tip_shape
 from .source_block import BlockError, drawing_of, with_drawing
 from .tikz_write import with_custom_color
 
@@ -47,6 +50,10 @@ HANDLE_PX = 7       # a handle's side
 CLICK_MM = 1.0      # a drag shorter than this is a click: a shape of the default size
 DEFAULT_SIZE = (30.0, 15.0)
 ARROW_LENGTH = 20.0
+# The drawing order: (where, menu label, key, with Shift). Later shapes are drawn on top.
+LAYERS = (("front", "Bring to front", Qt.Key.Key_PageUp, True),
+          ("forward", "Bring forward", Qt.Key.Key_PageUp, False),
+          ("backward", "Send backward", Qt.Key.Key_PageDown, False), ("back", "Send to back", Qt.Key.Key_PageDown, True))
 
 
 def page_colors(page) -> dict[str, str]:
@@ -80,19 +87,73 @@ def paint_color(name: str | None, drawing: Drawing, fallback: str, page=None) ->
     return color if color.isValid() else QColor(fallback)
 
 
-def new_shape(kind: type, x1: float, y1: float, x2: float, y2: float, style: Style):
-    """The shape a drag from (x1, y1) to (x2, y2) makes (mm)."""
+def new_shape(kind: type, x1: float, y1: float, x2: float, y2: float, style: Style,
+              tip: tuple[str, bool] = (DEFAULT_TIP, False)):
+    """The shape a drag from (x1, y1) to (x2, y2) makes (mm); an arrow gets `tip` (tip, both ends)."""
     if kind is Ellipse:
         return Ellipse((x1 + x2) / 2, (y1 + y2) / 2, abs(x2 - x1) / 2, abs(y2 - y1) / 2, style)
-    shape = kind(x1, y1, x2, y2, style)
-    return Rect(*shape.box, style) if kind is Rect else shape
+    if kind is Arrow:
+        return Arrow(x1, y1, x2, y2, style, tip=tip[0], both=tip[1])
+    return Rect(*Rect(x1, y1, x2, y2).box, style)
 
 
-def default_shape(kind: type, x: float, y: float, style: Style):
+def default_shape(kind: type, x: float, y: float, style: Style, tip: tuple[str, bool] = (DEFAULT_TIP, False)):
     """The shape a click at (x, y) makes: 30 x 15 mm from there, an arrow 20 mm long to the right."""
     if kind is Arrow:
-        return Arrow(x, y, x + ARROW_LENGTH, y, style)
+        return new_shape(Arrow, x, y, x + ARROW_LENGTH, y, style, tip)
     return new_shape(kind, x, y, x + DEFAULT_SIZE[0], y + DEFAULT_SIZE[1], style)
+
+
+def _tip_path(tip_commands, at: QPointF, ux: float, uy: float, scale: float) -> QPainterPath:
+    """The tip's path (tips.py, points, pointing along +x) placed at `at` pointing along (ux, uy), `scale` px per pt."""
+    transform = QTransform(ux * scale, uy * scale, -uy * scale, ux * scale, at.x(), at.y())
+    path = QPainterPath()
+    for command in tip_commands:
+        if command[0] == "M":
+            path.moveTo(*command[1:])
+        elif command[0] == "L":
+            path.lineTo(*command[1:])
+        elif command[0] == "C":
+            path.cubicTo(*command[1:])
+        else:
+            path.closeSubpath()
+    return transform.map(path)
+
+
+def paint_arrow(painter: QPainter, start: QPointF, end: QPointF, scale: float, width_pt: float, tip: str, both: bool,
+                color: QColor, pen_style: Qt.PenStyle = Qt.PenStyle.SolidLine) -> None:
+    """An arrow as TikZ draws it: the line `width_pt` points wide (at least 1 px), flat ends, stopping under its
+    tips, and the tips at their TikZ size. `scale`: pixels per point. Line and tips are one outline, filled once, so
+    a see-through colour is even where they meet."""
+    dx, dy = end.x() - start.x(), end.y() - start.y()
+    length = math.hypot(dx, dy)
+    shape = tip_shape(tip, width_pt)
+    ux, uy = (dx / length, dy / length) if length else (1.0, 0.0)
+    cut_end = -shape.line_end * scale if shape is not None else 0.0
+    cut_start = cut_end if shape is not None and both else 0.0
+    outline = QPainterPath()
+    if length > cut_start + cut_end:
+        line = QPainterPath(QPointF(start.x() + ux * cut_start, start.y() + uy * cut_start))
+        line.lineTo(QPointF(end.x() - ux * cut_end, end.y() - uy * cut_end))
+        stroker = QPainterPathStroker()
+        stroker.setWidth(max(1.0, width_pt * scale))
+        stroker.setCapStyle(Qt.PenCapStyle.FlatCap)
+        if pen_style != Qt.PenStyle.SolidLine:
+            stroker.setDashPattern(pen_style)
+        outline = stroker.createStroke(line)
+    if shape is not None and length:
+        ends = [(end, ux, uy)] + ([(start, -ux, -uy)] if both else [])
+        for at, vx, vy in ends:
+            path = _tip_path(shape.path, at, vx, vy, scale)
+            if not shape.filled:
+                stroker = QPainterPathStroker()
+                stroker.setWidth(max(1.0, shape.stroke * scale))
+                stroker.setCapStyle(Qt.PenCapStyle.RoundCap)
+                stroker.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+                path = stroker.createStroke(path)
+            outline = outline.united(path)
+    outline.setFillRule(Qt.FillRule.WindingFill)
+    painter.fillPath(outline, color)
 
 
 class DrawOverlay(QWidget):
@@ -112,6 +173,7 @@ class DrawOverlay(QWidget):
         self.drag: tuple | None = None          # (what, ...) while the mouse button is down
         self.preview = None                     # (index or None, shape) while dragging
         self.style = Style()                    # the colour and thickness new shapes get
+        self.tip: tuple[str, bool] = (DEFAULT_TIP, False)     # the tip new arrows get, and whether at both ends
         self._build_palette()
         self._stop = context.on_page_changed(self._page_changed)
         self._page_changed(context.page())
@@ -139,12 +201,17 @@ class DrawOverlay(QWidget):
         self.color_button.clicked.connect(self._color_menu)
         self.width_button = self.host.IconButton("line_weight", "Thickness")
         self.width_button.clicked.connect(self._width_menu)
+        self.tip_button = self.host.IconButton("arrow_right_alt", "Arrow tip")
+        self.tip_button.clicked.connect(self._tip_menu)
+        self.layer_button = self.host.IconButton("flip_to_front", "Drawing order (PgUp, PgDn)")
+        self.layer_button.clicked.connect(self._layer_menu)
         self.delete_button = self.host.IconButton("delete", "Delete (Del)")
         self.delete_button.clicked.connect(self.delete_selected)
         done = self.host.IconButton("close", "Close drawing (Esc)")
         done.clicked.connect(self.context.close)
         self.close_button = done
-        for widget in (self.color_button, self.width_button, self.delete_button, done):
+        for widget in (self.color_button, self.width_button, self.tip_button, self.layer_button, self.delete_button,
+                       done):
             row.addWidget(widget)
         outer.addLayout(row)
         # The selected shape's reveal steps: one button per step of the slide, pressed where the shape shows.
@@ -170,9 +237,10 @@ class DrawOverlay(QWidget):
             if hasattr(button, "set_active"):
                 button.set_active(key == self.tool)
         selected = self.selected_shape()
-        for widget in (self.color_button, self.width_button):
+        for widget in (self.color_button, self.width_button, self.tip_button):
             widget.setEnabled(editable)
         self.delete_button.setEnabled(editable and selected is not None)
+        self.layer_button.setEnabled(editable and selected is not None and len(self.drawing.shapes) > 1)
         self._sync_steps(selected if editable else None)
         message = self.error or (self.page.reason if self.page is not None and not self.page.editable else "")
         if self.page is None and not message:
@@ -252,6 +320,51 @@ class DrawOverlay(QWidget):
     def _width_menu(self) -> None:
         self.width_menu().exec(self.width_button.mapToGlobal(self.width_button.rect().bottomLeft()))
 
+    def current_tip(self) -> tuple[str, bool]:
+        """The tip the tip menu ticks: the selected arrow's, else the one new arrows get."""
+        shape = self.selected_shape()
+        return (shape.tip, shape.both) if isinstance(shape, Arrow) else self.tip
+
+    def _tip_icon(self, tip: str, both: bool = False) -> QIcon:
+        """A short arrow with the tip `tip` as TikZ draws it, in the text colour."""
+        pixmap = QPixmap(48, 16)
+        pixmap.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        color = QColor(self.host.theme().text)
+        paint_arrow(painter, QPointF(4, 8), QPointF(44, 8), 1.0, 2.0, tip, both, color)
+        painter.end()
+        return QIcon(pixmap)
+
+    def tip_menu(self) -> QMenu:
+        """The arrow tip menu: each tip, drawn, the current one ticked, and whether it sits at both ends."""
+        menu = QMenu(self)
+        current, both = self.current_tip()
+        for tip in TIPS:
+            action = menu.addAction(self._tip_icon(tip), TIP_LABELS[tip], lambda tip=tip: self.set_tip(tip))
+            action.setCheckable(True)
+            action.setChecked(tip == current)
+        menu.addSeparator()
+        action = menu.addAction("Tips at both ends", lambda: self.set_tip(both=not both))
+        action.setCheckable(True)
+        action.setChecked(both)
+        action.setEnabled(current != "none")
+        return menu
+
+    def _tip_menu(self) -> None:
+        self.tip_menu().exec(self.tip_button.mapToGlobal(self.tip_button.rect().bottomLeft()))
+
+    def layer_menu(self) -> QMenu:
+        """Moving the selected shape in the drawing order (later shapes are drawn on top)."""
+        menu = QMenu(self)
+        for where, label, key, shift in LAYERS:
+            action = menu.addAction(label, lambda where=where: self.restack(where))
+            action.setShortcut(("Shift+" if shift else "") + ("PgUp" if key == Qt.Key.Key_PageUp else "PgDown"))
+        return menu
+
+    def _layer_menu(self) -> None:
+        self.layer_menu().exec(self.layer_button.mapToGlobal(self.layer_button.rect().bottomLeft()))
+
     def _other_width(self) -> None:
         pt, ok = QInputDialog.getDouble(self, "Line thickness", "Thickness in points:",
                                         width_pt(self.current_style().thickness), 0.1, 20.0, 1, step=0.1)
@@ -327,6 +440,12 @@ class DrawOverlay(QWidget):
             self.selected = select(self.drawing)
         self._sync_palette()
         self.update()
+        render = getattr(self.context, "render", None)      # SlideMage 1.3: show the change on the page soon
+        if render is not None:
+            try:
+                render()
+            except Exception as exc:
+                self.host.log(f"asking for a render failed: {exc!r}", "warning")
         return True
 
     def _restyle(self, change) -> None:
@@ -358,6 +477,32 @@ class DrawOverlay(QWidget):
         value = None if thickness == DEFAULT_THICKNESS else thickness
         self.style = replace(self.style, thickness=value)
         self._restyle(lambda shape: replace(shape, style=replace(shape.style, thickness=value)))
+
+    def set_tip(self, tip: str | None = None, both: bool | None = None) -> None:
+        """Give the selected arrow (and the arrows drawn from now on) the tip `tip` and/or tips at both ends; None
+        keeps that part."""
+        current, current_both = self.current_tip()
+        tip = current if tip is None else tip
+        both = current_both if both is None else both
+        self.tip = (tip, both and tip != "none")
+        if isinstance(self.selected_shape(), Arrow):
+            self._restyle(lambda shape: replace(shape, tip=tip, both=both) if isinstance(shape, Arrow) else shape)
+        else:
+            self._sync_palette()
+
+    def restack(self, where: str) -> None:
+        """Move the selected shape in the drawing order: "forward", "backward", "front" or "back"."""
+        index = self.selected
+        if index is None or self.selected_shape() is None:
+            return
+        moved = {}
+
+        def change(drawing):
+            if index >= len(drawing.items):
+                return drawing
+            drawing, moved["index"] = drawing.restacked(index, where)
+            return drawing
+        self.commit(change, lambda d: moved.get("index", index))
 
     def step_count(self) -> int:
         """How many reveal steps the slide has: the page's count (SlideMage 1.2.2), else the step on show, and at least
@@ -495,7 +640,7 @@ class DrawOverlay(QWidget):
             kind, (x1, y1) = self.drag[1], self.drag[2]
             if shift:
                 x, y = g.constrained(x1, y1, x, y, kind)
-            shape = new_shape(kind, x1, y1, x, y, self.style)
+            shape = new_shape(kind, x1, y1, x, y, self.style, self.tip)
             return None, shape if free else g.snapped(shape)
         if what == "handle":
             index, handle, shape = self.drag[1:]
@@ -528,7 +673,7 @@ class DrawOverlay(QWidget):
             x1, y1 = drag[2]
             point = self._mm(event)
             if point is None or math.hypot(point[0] - x1, point[1] - y1) < CLICK_MM:
-                shape = g.snapped(default_shape(drag[1], x1, y1, self.style))
+                shape = g.snapped(default_shape(drag[1], x1, y1, self.style, self.tip))
             self.commit(lambda d: d.adding(shape), lambda d: len(d.items) - 1)
         elif shape != self.drawing.items[index]:
             original = drag[-1]
@@ -544,6 +689,10 @@ class DrawOverlay(QWidget):
                 return
         if key in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace):
             self.delete_selected()
+            return
+        if key in (Qt.Key.Key_PageUp, Qt.Key.Key_PageDown) and self.selected_shape() is not None:
+            shift = bool(mods & Qt.KeyboardModifier.ShiftModifier)
+            self.restack(next(where for where, _, k, sh in LAYERS if k == key and sh == shift))
             return
         steps = {Qt.Key.Key_Left: (-1, 0), Qt.Key.Key_Right: (1, 0), Qt.Key.Key_Up: (0, -1), Qt.Key.Key_Down: (0, 1)}
         if key in steps and self.selected is not None:
@@ -593,8 +742,8 @@ class DrawOverlay(QWidget):
         painter.setBrush(Qt.BrushStyle.NoBrush)
         if isinstance(shape, Arrow):
             start, end = QPointF(*page.to_px(shape.x1, shape.y1)), QPointF(*page.to_px(shape.x2, shape.y2))
-            painter.drawLine(start, end)
-            self._paint_tip(painter, start, end, pen.widthF(), color)
+            paint_arrow(painter, start, end, page.rect[2] / page.size_pt[0], line_pt, shape.tip, shape.both, color,
+                        pen.style())
             return
         left, top, right, bottom = shape.box
         x1, y1 = page.to_px(left, top)
@@ -604,22 +753,6 @@ class DrawOverlay(QWidget):
             painter.drawEllipse(rect)
         else:
             painter.drawRect(rect)
-
-    @staticmethod
-    def _paint_tip(painter: QPainter, start: QPointF, end: QPointF, width: float, color: QColor) -> None:
-        dx, dy = end.x() - start.x(), end.y() - start.y()
-        length = math.hypot(dx, dy)
-        if length == 0:
-            return
-        ux, uy = dx / length, dy / length
-        size = max(6.0, width * 4)
-        back = QPointF(end.x() - ux * size, end.y() - uy * size)
-        tip = QPolygonF([end, QPointF(back.x() - uy * size / 2, back.y() + ux * size / 2),
-                         QPointF(back.x() + uy * size / 2, back.y() - ux * size / 2)])
-        path = QPainterPath()
-        path.addPolygon(tip)
-        path.closeSubpath()
-        painter.fillPath(path, color)
 
     def _paint_handles(self, painter: QPainter, page: g.PageMap, shape) -> None:
         theme = self.host.theme()

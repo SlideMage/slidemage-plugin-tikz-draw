@@ -12,6 +12,12 @@ millimetres from the page's top-left corner, which you can edit by hand; the nex
   the deck's theme colours, or a custom colour) and another thickness (shown as lines of that width, or any number of
   points under Other…) per shape; the menus tick the current choice, and new shapes take the last style you picked.
   Theme colours show as the deck's theme sets them (with SlideMage 1.2.2 or later; before that, SlideMage's defaults).
+- **Arrow tips:** Stealth (the default), TikZ's own `->`, Latex, Triangle, Kite, or none (a plain line), at the end or
+  at both ends. They grow with the line's thickness as TikZ draws them, and the preview's outline of a new arrow shows
+  the same tip at the same size.
+- **Drawing order:** later shapes lie on top of earlier ones. Move the selected shape with the order button: Bring
+  forward (PgUp) or Send backward (PgDn) one step at a time, Bring to front (Shift+PgUp) or Send to back
+  (Shift+PgDn).
 - **Reveal steps:** the selected shape has a row of step buttons, one per reveal step of the slide (the step on show
   underlined): press a step to show the shape there, release it to hide it; **+** shows it only from a new step on.
   Shapes hidden on the step on show are drawn faint. A shape shown on the slide's last step is written with
@@ -20,10 +26,12 @@ millimetres from the page's top-left corner, which you can edit by hand; the nex
 - **On top:** the drawing is typeset last in the frame, so it lies over the slide's text, pictures and blocks.
 - **Undo** is the Source view's: every change is one undo step there. Esc or the close button (X) leaves drawing.
 
-The preview shows a new shape at once, as an outline, until the slide has been typeset again with it. A pinned slide
-version, or a page that is not the slide's own, cannot be drawn on; the toolbar says why.
+The preview shows a new shape at once, as an outline, until the slide has been typeset again with it; with SlideMage
+1.3 or later the plugin has the slide typeset again after every change, even when rendering after each save is off.
+A pinned slide version, or a page that is not the slide's own, cannot be drawn on; the toolbar says why.
 
-Needs SlideMage 1.2 or later; the deck's colours, every step button and use without a restart after install need 1.2.2.
+Needs SlideMage 1.2 or later; the deck's colours, every step button and use without a restart after install need 1.2.2,
+the new render after each change 1.3.
 
 ## Development
 
@@ -39,7 +47,7 @@ One block per slide, at the end of the frame (typeset last, so it lies on top):
 			shift={(current page.north west)}, x=1mm, y=-1mm, c_custom_red, thick]
 		\draw (20,30) rectangle (60,50);
 		\draw[very thick] (95,40) ellipse [x radius=15, y radius=8];
-		\deckrevealfinal[2]{\draw[->, black] (60,40) -- (80,40);}
+		\deckrevealfinal[2]{\draw[-{Stealth}, black] (60,40) -- (80,40);}
 		\deckonly<1>[instructor]{\draw (120,60) rectangle (150,80);}
 	\end{tikzpicture}}
 \end{standardframe}
@@ -52,9 +60,10 @@ of the block is changed beyond recognition, the plugin leaves the slide alone an
 
 ### Layout
 
-Everything but `overlay.py` (the Qt overlay) is pure Python: `model.py` (shapes and styles), `geometry.py` (mm and
-pixels, snapping, hits and handles), `tikz_write.py` and `tikz_read.py` (one TikZ line per shape, both ways) and
-`source_block.py` (finding, inserting, rewriting and removing the block in a slide's text).
+Everything but `overlay.py` (the Qt overlay) is pure Python: `model.py` (shapes, styles, the drawing order),
+`geometry.py` (mm and pixels, snapping, hits and handles), `tips.py` (the arrow tips' outlines at TikZ's sizes),
+`tikz_write.py` and `tikz_read.py` (one TikZ line per shape, both ways) and `source_block.py` (finding, inserting,
+rewriting and removing the block in a slide's text).
 
 ### Tests
 
@@ -65,12 +74,13 @@ PYTHONPATH=<SlideMage>/src:. QT_QPA_PLATFORM=offscreen python -m pytest -q
 ```
 
 - `test_geometry.py`, `test_write_read.py`, `test_source_block.py`: the pure parts.
-- `test_overlay.py`: the overlay with a stand-in host and synthetic mouse and key events.
+- `test_overlay.py`, `test_tips_layers.py`: the overlay with a stand-in host and synthetic mouse and key events; the
+  tips and the drawing order.
 - `test_smoke.py`, `test_in_slidemage.py`: SlideMage's own loader, a real Preview pane and the real host; a drag
   lands in the slide file.
 - `test_compile.py`: the block through real LuaLaTeX, by SlideMage's own preview render (skipped without latexmk
-  and lualatex): every shape lands at its millimetres, a reveal step shows from that step only, and the slide's text
-  does not move.
+  and lualatex): every shape lands at its millimetres, a reveal step shows from that step only, the slide's text
+  does not move, and every arrow tip is as long as `tips.py` says.
 
 ### Building and releasing
 

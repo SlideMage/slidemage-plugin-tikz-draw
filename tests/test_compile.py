@@ -56,7 +56,7 @@ def near(color, expected):
 def test_the_shapes_land_where_their_millimetres_say_and_the_slide_text_does_not_move(render):
     drawing = Drawing((Rect(20, 30, 60, 50),
                        Ellipse(95, 40, 15, 8, Style(thickness="very thick")),
-                       Arrow(60, 40, 80, 40, Style(color="black"), Reveal(2)),
+                       Arrow(60, 40, 80, 40, Style(color="black"), Reveal(2), tip="to"),
                        Rect(120, 60, 150, 80, Style(color="tdraw-3366CC"))), colors=(("tdraw-3366CC", "3366CC"),))
     pages = render(with_drawing(SLIDE, drawing))
     assert len(pages) == 2                                 # the arrow is revealed on step 2
@@ -109,3 +109,50 @@ def test_steps_with_gaps_and_a_shape_hidden_on_the_last_step(render):
     for version in ("during-course", "after-course"):
         final = render(text, version)
         assert [colours(drawings) for drawings, _ in final] == [{"red"}], version
+
+
+def test_every_tip_compiles_and_the_overlay_draws_it_where_tikz_does(tmp_path_factory):
+    """One 5 pt arrow per tip, red, on its own row, rendered and rasterised (20 px per mm): the tip's front lands on
+    the arrow's end, it reaches back as far as tips.tip_length says, and with tips at both ends the start is the
+    same, so the overlay's ghost of an arrow has the size of the arrow the render will show."""
+    from tikz_draw.model import TIPS
+    from tikz_draw.tips import tip_length
+
+    root = tmp_path_factory.mktemp("tips") / "example"
+    shutil.copytree(project.template_dir("example"), root, ignore=project._ignore_template_build_output)
+    ctx = project.ProjectContext.at(root)
+    path = ctx.slides_dir / "zz2-EN-Tips-current.tex"
+    tips = [tip for tip in TIPS if tip != "none"]
+    rows = {tip: 15.0 + 12 * k for k, tip in enumerate(tips)}
+    drawing = Drawing(tuple(Arrow(20, y, 120, y, Style(thickness="line width=5pt"), tip=tip, both=True)
+                            for tip, y in rows.items()))
+    text = with_drawing(SLIDE, drawing)
+    path.write_text(text, encoding="utf-8")
+    log = []
+    pdf = preview_target.render_text(preview_target.for_path(ctx, path), text, "instructor", "EN", log=log.append)
+    assert pdf is not None, "\n".join(log[-30:])
+    px_mm = 20
+    with pymupdf.open(pdf) as doc:
+        pix = doc[0].get_pixmap(matrix=pymupdf.Matrix(px_mm * 25.4 / 72, px_mm * 25.4 / 72))
+    samples, stride, n = pix.samples, pix.stride, pix.n
+
+    def red(x, y):
+        k = y * stride + x * n
+        return samples[k] > 150 and samples[k + 1] < 90 and samples[k + 2] < 90
+
+    shaft = 5 / 72 * 25.4 * px_mm                           # 5 pt in px
+    for tip, y_mm in rows.items():
+        band = range(round((y_mm - 5.5) * px_mm), round((y_mm + 5.5) * px_mm))
+        counts = {x: sum(red(x, y) for y in band) for x in range(0, pix.width)}
+        inked = [x for x, count in counts.items() if count]
+        start, front = min(inked) / px_mm, (max(inked) + 1) / px_mm
+        wide = [x for x, count in counts.items() if count > shaft * 1.15]
+        back = min(x for x in wide if x > 70 * px_mm) / px_mm
+        start_back = (max(x for x in wide if x < 70 * px_mm) + 1) / px_mm
+        length = tip_length(tip, 5.0) * 25.4 / 72.27         # TeX points
+        assert front == pytest.approx(120, abs=0.4), tip       # a sharp point fades into the anti-aliasing
+        assert start == pytest.approx(20, abs=0.4), tip
+        # Kite's pointed back is thinner than the line, so the pixels find it about a tenth short.
+        tolerance = 0.12 * length if tip == "Kite" else 0.25
+        assert 120 - back == pytest.approx(length, abs=tolerance), (tip, 120 - back, length)
+        assert start_back - 20 == pytest.approx(length, abs=tolerance), (tip, start_back - 20, length)

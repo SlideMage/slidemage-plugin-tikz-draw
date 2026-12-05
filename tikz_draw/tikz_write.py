@@ -8,7 +8,7 @@
         \\definecolor{tdraw-3366CC}{HTML}{3366CC}
         \\draw (20,30) rectangle (60,50);
         \\draw[very thick] (95,40) ellipse [x radius=15, y radius=8];
-        \\deckrevealfinal[2]{\\draw[->, black] (60,40) -- (80,40);}
+        \\deckrevealfinal[2]{\\draw[-{Stealth}, black] (60,40) -- (80,40);}
     \\end{tikzpicture}}
 
 A shape read from the block and not changed since is written back as it was (its `line`); a custom colour no shape
@@ -33,9 +33,20 @@ def fmt(value: float) -> str:
     return "0" if text in ("-0", "") else text
 
 
+def tip_option(arrow: Arrow) -> str | None:
+    """The arrow's tip option: "->" / "<->" for TikZ's default tip, "-{Stealth}" / "{Stealth}-{Stealth}" for an
+    arrows.meta tip, None for a plain line."""
+    if arrow.tip == "none":
+        return None
+    if arrow.tip == "to":
+        return "<->" if arrow.both else "->"
+    return f"{{{arrow.tip}}}-{{{arrow.tip}}}" if arrow.both else f"-{{{arrow.tip}}}"
+
+
 def options(item: Item) -> list[str]:
     style = item.style
-    found = ["->"] if isinstance(item, Arrow) else []
+    tip = tip_option(item) if isinstance(item, Arrow) else None
+    found = [tip] if tip else []
     if style.color is not None:
         found.append(style.color)
     if style.thickness is not None:
