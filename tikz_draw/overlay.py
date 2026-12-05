@@ -25,7 +25,7 @@ from .source_block import BlockError, drawing_of, with_drawing
 from .tikz_write import with_custom_color
 
 # The colour menu: the marker red and black first, then the deck's theme colours by their LaTeX names. The deck's own
-# values come from the page (PreviewPage.colors, SlideMage 1.3); these are SlideMage_setup.tex's, for SlideMage 1.2
+# values come from the page (PreviewPage.colors, SlideMage 1.2.2); these are SlideMage_setup.tex's, for SlideMage 1.2.1
 # and for a page whose colours are not known.
 FIRST = (("c_custom_red", "Red"), ("black", "Black"))
 DEFAULT_COLORS = {
@@ -360,7 +360,7 @@ class DrawOverlay(QWidget):
         self._restyle(lambda shape: replace(shape, style=replace(shape.style, thickness=value)))
 
     def step_count(self) -> int:
-        """How many reveal steps the slide has: the page's count (SlideMage 1.3), else the step on show, and at least
+        """How many reveal steps the slide has: the page's count (SlideMage 1.2.2), else the step on show, and at least
         the highest step the selected shape names."""
         page, shape = self.page, self.selected_shape()
         count = getattr(page, "steps", None) or (page.step if page is not None and page.step else 1)

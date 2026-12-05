@@ -11,7 +11,7 @@ millimetres from the page's top-left corner, which you can edit by hand; the nex
 - **Style:** SlideMage's marker red and `thick` (0.8 pt) by default, no fill. Pick another colour (red, black, any of
   the deck's theme colours, or a custom colour) and another thickness (shown as lines of that width, or any number of
   points under Other…) per shape; the menus tick the current choice, and new shapes take the last style you picked.
-  Theme colours show as the deck's theme sets them (with SlideMage 1.3 or later; before that, SlideMage's defaults).
+  Theme colours show as the deck's theme sets them (with SlideMage 1.2.2 or later; before that, SlideMage's defaults).
 - **Reveal steps:** the selected shape has a row of step buttons, one per reveal step of the slide (the step on show
   underlined): press a step to show the shape there, release it to hide it; **+** shows it only from a new step on.
   Shapes hidden on the step on show are drawn faint. A shape shown on the slide's last step is written with
@@ -23,7 +23,7 @@ millimetres from the page's top-left corner, which you can edit by hand; the nex
 The preview shows a new shape at once, as an outline, until the slide has been typeset again with it. A pinned slide
 version, or a page that is not the slide's own, cannot be drawn on; the toolbar says why.
 
-Needs SlideMage 1.2 or later.
+Needs SlideMage 1.2 or later; the deck's colours, every step button and use without a restart after install need 1.2.2.
 
 ## Development
 
