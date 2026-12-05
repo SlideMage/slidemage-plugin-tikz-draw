@@ -12,8 +12,12 @@ millimetres from the page's top-left corner, which you can edit by hand; the nex
   the deck's theme colours, or a custom colour) and another thickness (shown as lines of that width, or any number of
   points under Other…) per shape; the menus tick the current choice, and new shapes take the last style you picked.
   Theme colours show as the deck's theme sets them (with SlideMage 1.3 or later; before that, SlideMage's defaults).
-- **Reveal steps:** a shape can appear at a later step of the slide (`\deckrevealfinal`); shapes of later steps are
-  drawn faint.
+- **Reveal steps:** the selected shape has a row of step buttons, one per reveal step of the slide (the step on show
+  underlined): press a step to show the shape there, release it to hide it; **+** shows it only from a new step on.
+  Shapes hidden on the step on show are drawn faint. A shape shown on the slide's last step is written with
+  `\deckrevealfinal` (the instructor deck builds it step by step, the other versions show it at once); a shape hidden
+  on the last step with `\deckonly<...>[instructor]`, so the versions that show only the final page leave it out.
+- **On top:** the drawing is typeset last in the frame, so it lies over the slide's text, pictures and blocks.
 - **Undo** is the Source view's: every change is one undo step there. Esc or the close button (X) leaves drawing.
 
 The preview shows a new shape at once, as an outline, until the slide has been typeset again with it. A pinned slide
@@ -25,18 +29,20 @@ Needs SlideMage 1.2 or later.
 
 ### What the plugin writes
 
-One block per slide, right after the frame's opening line:
+One block per slide, at the end of the frame (typeset last, so it lies on top):
 
 ```latex
 \begin{standardframe}{Title}
+	...
 	% TikZ drawing (the TikZ drawing plugin reads and writes this block; plain TikZ, edit freely)
 	\vbox to 0pt{\vss\begin{tikzpicture}[remember picture, overlay,
 			shift={(current page.north west)}, x=1mm, y=-1mm, c_custom_red, thick]
 		\draw (20,30) rectangle (60,50);
 		\draw[very thick] (95,40) ellipse [x radius=15, y radius=8];
 		\deckrevealfinal[2]{\draw[->, black] (60,40) -- (80,40);}
+		\deckonly<1>[instructor]{\draw (120,60) rectangle (150,80);}
 	\end{tikzpicture}}
-	...
+\end{standardframe}
 ```
 
 The block takes no room on the slide. Coordinates are millimetres from the top-left corner, y pointing down. A line

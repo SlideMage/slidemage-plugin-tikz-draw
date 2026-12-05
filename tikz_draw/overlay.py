@@ -5,7 +5,7 @@ into changes of the slide's TikZ block, one Source-view undo step per finished g
 
 What it paints: a shape the rendered page already shows as it is (the same shape in the drawing of the text the page
 was rendered from) is left to the image; every other shape, a new one or one moved since, is a ghost, an outline in
-its own colour, until the next render shows it. Shapes of a later reveal step than the page shows are faint. The
+its own colour, until the next render shows it. Shapes hidden on the reveal step the page shows are faint. The
 selected shape gets its handles.
 """
 from __future__ import annotations
@@ -15,11 +15,12 @@ from dataclasses import replace
 
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap, QPolygonF
-from PySide6.QtWidgets import (QColorDialog, QFrame, QHBoxLayout, QInputDialog, QLabel, QMenu, QSpinBox, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QColorDialog, QFrame, QHBoxLayout, QInputDialog, QLabel, QMenu, QToolButton, QVBoxLayout,
+                               QWidget)
 
 from . import geometry as g
-from .model import (DEFAULT_COLOR, DEFAULT_THICKNESS, MENU_THICKNESSES, Arrow, Drawing, Ellipse, Rect, Reveal, Style,
-                    line_width, width_pt)
+from .model import (DEFAULT_COLOR, DEFAULT_THICKNESS, MENU_THICKNESSES, Arrow, Drawing, Ellipse, Rect, Style, line_width,
+                    reveal_for, width_pt)
 from .source_block import BlockError, drawing_of, with_drawing
 from .tikz_write import with_custom_color
 
@@ -138,19 +139,23 @@ class DrawOverlay(QWidget):
         self.color_button.clicked.connect(self._color_menu)
         self.width_button = self.host.IconButton("line_weight", "Thickness")
         self.width_button.clicked.connect(self._width_menu)
-        self.step = QSpinBox()
-        self.step.setRange(0, 99)
-        self.step.setSpecialValueText("All steps")
-        self.step.setToolTip("Reveal step: the shape appears from this step on")
-        self.step.valueChanged.connect(self._step_changed)
         self.delete_button = self.host.IconButton("delete", "Delete (Del)")
         self.delete_button.clicked.connect(self.delete_selected)
         done = self.host.IconButton("close", "Close drawing (Esc)")
         done.clicked.connect(self.context.close)
         self.close_button = done
-        for widget in (self.color_button, self.width_button, self.step, self.delete_button, done):
+        for widget in (self.color_button, self.width_button, self.delete_button, done):
             row.addWidget(widget)
         outer.addLayout(row)
+        # The selected shape's reveal steps: one button per step of the slide, pressed where the shape shows.
+        self.steps_box = QWidget()
+        self.steps_row = QHBoxLayout(self.steps_box)
+        self.steps_row.setContentsMargins(0, 0, 0, 0)
+        self.steps_row.setSpacing(theme.space_2xs)
+        self.step_buttons: list[QToolButton] = []
+        self._steps_key = None
+        self.steps_box.hide()
+        outer.addWidget(self.steps_box)
         self.reason = QLabel()
         self.reason.setWordWrap(True)
         self.reason.setStyleSheet(f"color: {theme.text_2}; font-size: {theme.font_small}px;")
@@ -168,10 +173,7 @@ class DrawOverlay(QWidget):
         for widget in (self.color_button, self.width_button):
             widget.setEnabled(editable)
         self.delete_button.setEnabled(editable and selected is not None)
-        self.step.blockSignals(True)
-        self.step.setEnabled(editable and selected is not None)
-        self.step.setValue(selected.reveal.step if selected is not None and selected.reveal else 0)
-        self.step.blockSignals(False)
+        self._sync_steps(selected if editable else None)
         message = self.error or (self.page.reason if self.page is not None and not self.page.editable else "")
         if self.page is None and not message:
             message = "Waiting for the slide's preview."
@@ -357,13 +359,81 @@ class DrawOverlay(QWidget):
         self.style = replace(self.style, thickness=value)
         self._restyle(lambda shape: replace(shape, style=replace(shape.style, thickness=value)))
 
-    def _step_changed(self, step: int) -> None:
-        def change(shape):
-            if step == 0:
-                return replace(shape, reveal=None)
-            macro = shape.reveal.macro if shape.reveal is not None else "deckrevealfinal"
-            return replace(shape, reveal=Reveal(step, macro))
-        self._restyle(change)
+    def step_count(self) -> int:
+        """How many reveal steps the slide has: the page's count (SlideMage 1.3), else the step on show, and at least
+        the highest step the selected shape names."""
+        page, shape = self.page, self.selected_shape()
+        count = getattr(page, "steps", None) or (page.step if page is not None and page.step else 1)
+        if shape is not None and shape.reveal is not None:
+            count = max(count, shape.reveal.highest())
+        return count
+
+    def shown_steps(self, shape, count: int) -> set[int]:
+        return {k for k in range(1, count + 1) if shape.reveal is None or shape.reveal.shows(k)}
+
+    def _sync_steps(self, shape) -> None:
+        """The step buttons for the selected shape (hidden without one)."""
+        if shape is None:
+            self.steps_box.hide()
+            self._steps_key = None
+            return
+        count = self.step_count()
+        shown = self.shown_steps(shape, count)
+        on_show = self.page.step if self.page is not None else None
+        key = (count, frozenset(shown), on_show)
+        self.steps_box.show()
+        if key == self._steps_key:
+            return
+        self._steps_key = key
+        while self.steps_row.count():
+            widget = self.steps_row.takeAt(0).widget()
+            if widget is not None:
+                widget.deleteLater()
+        theme = self.host.theme()
+        label = QLabel("Steps")
+        label.setStyleSheet(f"color: {theme.text_2}; font-size: {theme.font_small}px;")
+        self.steps_row.addWidget(label)
+        self.step_buttons = []
+        for k in range(1, count + 1):
+            button = QToolButton()
+            button.setText(str(k))
+            button.setCheckable(True)
+            button.setChecked(k in shown)
+            here = " (on show)" if k == on_show else ""
+            button.setToolTip(f"Step {k}{here}: {'shown, click to hide' if k in shown else 'hidden, click to show'}")
+            if k == on_show:
+                font = button.font()
+                font.setBold(True)
+                font.setUnderline(True)
+                button.setFont(font)
+            button.clicked.connect(lambda _=False, k=k: self.toggle_step(k))
+            self.steps_row.addWidget(button)
+            self.step_buttons.append(button)
+        more = QToolButton()
+        more.setText("+")
+        more.setToolTip(f"Show it only from a new step {count + 1} on")
+        more.clicked.connect(lambda: self.set_steps({count + 1}, count + 1))
+        self.steps_row.addWidget(more)
+        self.steps_row.addStretch(1)
+        self.more_step_button = more
+
+    def toggle_step(self, step: int) -> None:
+        """Show or hide the selected shape on `step`; the last step it shows on cannot be hidden."""
+        shape = self.selected_shape()
+        if shape is None:
+            return
+        count = self.step_count()
+        shown = self.shown_steps(shape, count) ^ {step}
+        if not shown:
+            self._steps_key = None
+            self._sync_steps(shape)
+            return
+        self.set_steps(shown, count)
+
+    def set_steps(self, steps: set[int], count: int) -> None:
+        """Show the selected shape on `steps` of a slide with `count` steps. Hidden on the last step, it is left out
+        of the versions that show only the final page."""
+        self._restyle(lambda shape: replace(shape, reveal=reveal_for(steps, count, shape.reveal)))
 
     def delete_selected(self) -> None:
         index = self.selected
@@ -498,7 +568,7 @@ class DrawOverlay(QWidget):
         for index, shape in self.drawing.shapes:
             if index == dragged:
                 continue
-            later = step is not None and shape.reveal is not None and shape.reveal.step > step
+            later = step is not None and shape.reveal is not None and not shape.reveal.shows(step)
             if self._shown_by_image(shape) and not later:
                 continue
             self._paint_shape(painter, page, shape, 70 if later else 200)

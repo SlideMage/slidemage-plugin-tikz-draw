@@ -8,7 +8,7 @@ from dataclasses import replace
 import pytest
 
 from tikz_draw import geometry as g
-from tikz_draw.model import line_width, width_pt, Arrow, Drawing, Ellipse, Rect, Reveal, Style, Unknown
+from tikz_draw.model import line_width, reveal_for, width_pt, Arrow, Drawing, Ellipse, Rect, Reveal, Style, Unknown
 from tikz_draw.tikz_read import read_block, read_line, write_block
 from tikz_draw.tikz_write import fmt, new_block, with_custom_color, write_line
 
@@ -71,7 +71,11 @@ def test_a_thickness_set_by_number_round_trips():
 def test_reveal_wrappers_are_read_and_written():
     for line, reveal in (("\\deckrevealfinal[3]{\\draw (0,0) rectangle (1,1);}", Reveal(3)),
                          ("\\deckreveal[2]{\\draw (0,0) rectangle (1,1);}", Reveal(2, "deckreveal")),
-                         ("\\visible<4->{\\draw (0,0) rectangle (1,1);}", Reveal(4, "visible"))):
+                         ("\\visible<4->{\\draw (0,0) rectangle (1,1);}", Reveal(4, "visible")),
+                         ("\\deckrevealfinal[1-2,4]{\\draw (0,0) rectangle (1,1);}", Reveal(((1, 2), (4, None)))),
+                         ("\\deckonly<2-3,5>[instructor]{\\draw (0,0) rectangle (1,1);}",
+                          Reveal(((2, 3), (5, 5)), "deckonly")),
+                         ("\\visible<1,3->{\\draw (0,0) rectangle (1,1);}", Reveal(((1, 1), (3, None)), "visible"))):
         shape = read_line(line)
         assert shape == Rect(0, 0, 1, 1, reveal=reveal)
         assert write_line(replace(shape, line=None)) == line
@@ -121,3 +125,25 @@ def test_an_empty_or_broken_block():
     assert block.drawing == Drawing() and write_block(block, Drawing((Rect(1, 2, 3, 4),))).count("rectangle") == 1
     assert read_block("\\vbox to 0pt{\\vss}") is None
     assert read_block("\\begin{tikzpicture}[unclosed\n\\end{tikzpicture}") is None
+
+
+@pytest.mark.parametrize("line", [
+    "\\deckrevealfinal[2-3]{\\draw (0,0) rectangle (1,1);}",        # its last part runs to the end: no range
+    "\\deckonly<2>[instructor,after-course]{\\draw (0,0) rectangle (1,1);}",
+    "\\deckonly<3,1>[instructor]{\\draw (0,0) rectangle (1,1);}",
+    "\\visible<0->{\\draw (0,0) rectangle (1,1);}",
+])
+def test_reveals_the_editor_does_not_write_stay_as_they_are(line):
+    assert read_line(line) == Unknown(line)
+
+
+def test_reveal_for_a_set_of_steps():
+    assert reveal_for({1, 2, 3}, 3) is None
+    assert reveal_for({2, 3}, 3) == Reveal(2)
+    assert reveal_for({1, 3}, 3) == Reveal(((1, 1), (3, None)))
+    assert reveal_for({1, 2}, 3) == Reveal(((1, 2),), "deckonly")
+    assert reveal_for({4}, 4, Reveal(2, "deckreveal")) == Reveal(4, "deckreveal")
+    assert reveal_for({1}, 3, Reveal(2, "deckreveal")) == Reveal(((1, 1),), "deckonly")
+    assert Reveal(((1, 2), (4, None))).shows(5) and not Reveal(((1, 2), (4, None))).shows(3)
+    with pytest.raises(ValueError):
+        reveal_for(set(), 3)

@@ -3,8 +3,8 @@
 """The slide's TikZ block back into a Drawing, leniently. Pure Python, no Qt.
 
 A body line is a shape when it is one of the writer's three forms (spaces, option order, units mm/cm/pt/bp/in, the
-"ellipse (a and b)" and "circle" spellings allowed), with or without \\deckrevealfinal[n]{...}, \\deckreveal[n]{...}
-or \\visible<n->{...} around it. Any other line becomes an Unknown item, written back unchanged: the editor never
+"ellipse (a and b)" and "circle" spellings allowed), with or without \\deckrevealfinal[spec]{...}, \\deckreveal[spec]{...},
+\\visible<spec>{...} or \\deckonly<spec>[instructor]{...} around it (spec: steps and ranges, "1-2,4"). Any other line becomes an Unknown item, written back unchanged: the editor never
 loses what it does not understand. A coordinate with a unit is TikZ's own: y counts upwards then.
 """
 from __future__ import annotations
@@ -25,8 +25,10 @@ ELLIPSE_AND_RE = re.compile(rf"{POINT}\s*ellipse\s*\(\s*{LENGTH}\s+and\s+{LENGTH
 CIRCLE_OPTS_RE = re.compile(rf"{POINT}\s*circle\s*\[\s*radius\s*=\s*{LENGTH}\s*\]\s*\Z")
 CIRCLE_PAREN_RE = re.compile(rf"{POINT}\s*circle\s*\(\s*{LENGTH}\s*\)\s*\Z")
 RADIUS_RE = re.compile(rf"\s*(x radius|y radius|radius)\s*=\s*{LENGTH}\s*\Z")
-WRAP_RE = re.compile(r"\\(deckrevealfinal|deckreveal)\s*\[\s*(\d+)\s*\]\s*\{(.*)\}\s*\Z")
-VISIBLE_RE = re.compile(r"\\visible\s*<\s*(\d+)\s*-\s*>\s*\{(.*)\}\s*\Z")
+WRAP_RE = re.compile(r"\\(deckrevealfinal|deckreveal)\s*\[([\d,\s-]+)\]\s*\{(.*)\}\s*\Z")
+VISIBLE_RE = re.compile(r"\\visible\s*<([\d,\s-]+)>\s*\{(.*)\}\s*\Z")
+DECKONLY_RE = re.compile(r"\\deckonly\s*<([\d,\s-]+)>\s*\[\s*instructor\s*\]\s*\{(.*)\}\s*\Z")
+SPEC_PART_RE = re.compile(r"\s*(\d+)\s*(?:(-)\s*(\d+)?)?\s*\Z")
 DEFINECOLOR_RE = re.compile(r"\\definecolor\s*\{([^}]+)\}\s*\{HTML\}\s*\{([0-9A-Fa-f]{6})\}\s*\Z")
 COLOR_RE = re.compile(r"[A-Za-z][\w-]*(?:!\d+(?:![A-Za-z][\w-]*)?)*\Z")
 NOT_COLORS = {"dashed", "dotted", "solid", "double", "transform", "draw", "fill", "ultra", "very", "rounded",
@@ -147,18 +149,48 @@ def _shape(command: str, reveal: Reveal | None, line: str) -> Item | None:
     return Ellipse(cx, cy, radii[0], radii[1], style, reveal, line)
 
 
+def _ranges(spec: str, open_end: bool = False):
+    """An overlay specification ("1-2,4-") as Reveal ranges; None when it is not one the editor writes or reads.
+    `open_end`: \\deckrevealfinal's argument, whose last part runs to the end ("1-2,4" is \\only<1-2,4->)."""
+    parts = spec.split(",")
+    ranges = []
+    for k, part in enumerate(parts):
+        match = SPEC_PART_RE.match(part)
+        if match is None:
+            return None
+        first, dash, last = int(match.group(1)), match.group(2), match.group(3)
+        if open_end and k == len(parts) - 1:
+            if dash:
+                return None
+            ranges.append((first, None))
+        else:
+            ranges.append((first, int(last) if last else None if dash else first))
+    return tuple(ranges)
+
+
+def _reveal(text: str) -> tuple[Reveal | None, str] | None:
+    """(the reveal around the line's command, the command); (None, text) without one; None for a reveal the
+    editor cannot read."""
+    for regex, macro in ((WRAP_RE, None), (VISIBLE_RE, "visible"), (DECKONLY_RE, "deckonly")):
+        match = regex.match(text)
+        if match is None:
+            continue
+        name = macro or match.group(1)
+        ranges = _ranges(match.group(1 if macro else 2), open_end=macro is None)
+        try:
+            return Reveal(ranges, name), match.group(2 if macro else 3).strip()
+        except (TypeError, ValueError):
+            return None
+    return None, text
+
+
 def read_line(line: str) -> Item:
     """One body line (indentation ignored) as a shape, or as an Unknown line kept as written."""
     text = line.strip()
-    reveal, command = None, text
-    wrap, visible = WRAP_RE.match(text), VISIBLE_RE.match(text)
-    step = int(wrap.group(2)) if wrap else int(visible.group(1)) if visible else None
-    if step is not None and step < 1:
+    found = _reveal(text)
+    if found is None:
         return Unknown(text)
-    if wrap:
-        reveal, command = Reveal(step, wrap.group(1)), wrap.group(3).strip()
-    elif visible:
-        reveal, command = Reveal(step, "visible"), visible.group(2).strip()
+    reveal, command = found
     shape = _shape(command, reveal, text)
     return shape if shape is not None else Unknown(text)
 
