@@ -38,6 +38,14 @@ def width_pt(thickness: str | None) -> float:
     return float(match.group(1)) if match else WIDTH_PT[thickness]
 
 
+# Arrow tips, as TikZ names them (arrows.meta, which SlideMage's preamble loads): "to" is TikZ's own "->", "none" a
+# plain line. Every tip but "none" may sit at both ends.
+TIPS = ("Stealth", "to", "Latex", "Triangle", "Kite", "none")
+DEFAULT_TIP = "Stealth"     # the tip the IA2 deck's arrows use most (user, 2026-12-05); "->" lines read as "to"
+TIP_LABELS = {"to": "TikZ default (to)", "Stealth": "Stealth", "Latex": "Latex", "Triangle": "Triangle",
+              "Kite": "Kite", "none": "No tip (a line)"}
+
+
 # What may wrap a shape; the editor writes \deckrevealfinal (shown on the last step) and \deckonly (hidden there).
 REVEAL_MACROS = ("deckrevealfinal", "deckreveal", "visible", "deckonly")
 
@@ -174,6 +182,14 @@ class Arrow:
     style: Style = field(default_factory=Style)
     reveal: Reveal | None = None
     line: str | None = field(default=None, compare=False)    # as read; written back while it still reads as this
+    tip: str = DEFAULT_TIP      # one of TIPS
+    both: bool = False          # the tip at the start too
+
+    def __post_init__(self) -> None:
+        if self.tip not in TIPS:
+            raise ValueError(f"unknown arrow tip {self.tip!r}")
+        if self.tip == "none" and self.both:
+            object.__setattr__(self, "both", False)     # a line has no tips at either end
 
     @property
     def box(self) -> tuple[float, float, float, float]:
@@ -222,6 +238,24 @@ class Drawing:
 
     def without(self, index: int) -> "Drawing":
         return replace(self, items=self.items[:index] + self.items[index + 1:])
+
+    def restacked(self, index: int, where: str) -> tuple["Drawing", int]:
+        """The drawing with the shape at `index` moved in the drawing order, and its new index. Later shapes are drawn
+        on top. `where`: "forward" (above the next shape), "backward" (below the previous one), "front" (above all),
+        "back" (below all). The other lines (comments, nodes the editor does not read) keep their places; the shapes
+        trade the places they had."""
+        slots = [i for i, item in enumerate(self.items) if is_shape(item)]
+        if index not in slots:
+            raise ValueError(f"item {index} is not a shape")
+        order = [self.items[i] for i in slots]
+        k = slots.index(index)
+        target = {"forward": min(k + 1, len(order) - 1), "backward": max(k - 1, 0), "front": len(order) - 1,
+                  "back": 0}[where]
+        order.insert(target, order.pop(k))
+        items = list(self.items)
+        for slot, shape in zip(slots, order):
+            items[slot] = shape
+        return replace(self, items=tuple(items)), slots[target]
 
     def visible_at(self, step: int | None) -> list[tuple[int, Shape]]:
         """The shapes the page shows at reveal step `step` (None: every shape, the whole slide)."""

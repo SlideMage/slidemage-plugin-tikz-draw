@@ -156,7 +156,7 @@ def test_new_shapes_take_the_last_style_and_keys_pick_tools(overlay):
     QTest.keyClick(widget, Qt.Key.Key_A)
     assert widget.tool == "arrow"
     drag(widget, px(10, 10), px(30, 10))
-    assert "\\draw[->, thin] (10,10) -- (30,10);" in host.text
+    assert "\\draw[-{Stealth}, thin] (10,10) -- (30,10);" in host.text
 
 
 def test_a_page_that_cannot_be_drawn_on_takes_no_input(qapp):

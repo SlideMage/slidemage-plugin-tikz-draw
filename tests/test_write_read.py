@@ -24,7 +24,7 @@ BLOCK = """\
 \t\\end{tikzpicture}}"""
 
 DRAWING = Drawing((Rect(20, 30, 60, 50), Ellipse(95, 40, 15, 8, Style(thickness="very thick")),
-                   Arrow(60, 40, 80, 40, Style(color="black"), Reveal(2)),
+                   Arrow(60, 40, 80, 40, Style(color="black"), Reveal(2), tip="to"),
                    Rect(10, 10, 12.5, 11, Style(color="tdraw-3366CC"))), (("tdraw-3366CC", "3366CC"),))
 
 
@@ -54,7 +54,8 @@ def test_spellings_and_units_are_read():
     assert read_line("\\draw (5,5) circle (2mm);") == Ellipse(5, 5, 2, 2)
     assert read_line("\\draw (5,5) ellipse [radius=3];") == Ellipse(5, 5, 3, 3)
     assert read_line("\\draw (5,5) ellipse [y radius=2, x radius=4];") == Ellipse(5, 5, 4, 2)
-    assert read_line("\\draw[dashed, blue!50, ->] (0,0)--(1,2);") == Arrow(0, 0, 1, 2, Style("blue!50", None, ("dashed",)))
+    assert read_line("\\draw[dashed, blue!50, ->] (0,0)--(1,2);") == Arrow(0, 0, 1, 2, Style("blue!50", None, ("dashed",)),
+                                                                                  tip="to")
     assert read_line("\\draw[line width=2pt] (0,0) rectangle (1,1);").style == Style(None, "line width=2pt")
     assert read_line("\\draw[line width = 0.8pt] (0,0) rectangle (1,1);").style == Style(None, "thick")
 
@@ -84,8 +85,11 @@ def test_reveal_wrappers_are_read_and_written():
 @pytest.mark.parametrize("line", [
     "\\node at (5,5) {A};",
     "% a comment",
-    "\\draw (0,0) -- (1,1);",                     # a line without an arrow tip: not an arrow the editor makes
-    "\\draw[<->] (0,0) -- (1,1);",
+    "\\draw[<-] (0,0) -- (1,1);",                 # a tip at the start only
+    "\\draw[{Stealth}-{Latex}] (0,0) -- (1,1);",   # two different tips
+    "\\draw[-{Stealth[length=2mm]}] (0,0) -- (1,1);",   # a tip with options
+    "\\draw[-{Foo}] (0,0) -- (1,1);",
+    "\\draw[->] (0,0) rectangle (1,1);",          # a tip on a rectangle
     "\\draw (0,0) rectangle (1,1); \\draw (2,2) rectangle (3,3);",
     "\\draw (0,0) rectangle (1,1)",               # no semicolon: the command goes on on the next line
     "\\draw (0,0) ellipse [x radius=2, rotate=30];",
