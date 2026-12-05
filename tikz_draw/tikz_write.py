@@ -19,7 +19,7 @@ from __future__ import annotations
 import re
 from dataclasses import replace
 
-from .model import Arrow, Drawing, Ellipse, Item, Rect, Unknown
+from .model import Arrow, BlockArrow, Drawing, Ellipse, Item, Rect, Unknown
 
 COMMENT = "% TikZ drawing (the TikZ drawing plugin reads and writes this block; plain TikZ, edit freely)"
 OPTIONS = "remember picture, overlay,"
@@ -55,6 +55,12 @@ def options(item: Item) -> list[str]:
         found.append(style.color)
     if style.thickness is not None:
         found.append(style.thickness)
+    if style.fill is not None:
+        found.append(f"fill={style.fill}")
+        if style.fill_opacity is not None:
+            found.append(f"fill opacity={fmt(style.fill_opacity)}")
+    if style.rounded is not None:
+        found.append(f"rounded corners={fmt(style.rounded)}mm")
     return found + list(style.extra)
 
 
@@ -68,6 +74,8 @@ def draw_command(item: Item) -> str:
         path = f"({fmt(item.cx)},{fmt(item.cy)}) ellipse [x radius={fmt(item.rx)}, y radius={fmt(item.ry)}]"
     elif isinstance(item, Arrow):
         path = f"({fmt(item.x1)},{fmt(item.y1)}) -- ({fmt(item.x2)},{fmt(item.y2)})"
+    elif isinstance(item, BlockArrow):
+        path = " -- ".join(f"({fmt(x)},{fmt(y)})" for x, y in item.corners) + " -- cycle"
     else:
         raise TypeError(f"not a shape: {item!r}")
     return f"{head} {path};"

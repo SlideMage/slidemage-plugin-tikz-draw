@@ -57,12 +57,19 @@ class Style:
 
     color: str | None = None
     thickness: str | None = None
-    extra: tuple[str, ...] = ()     # other options as written ("dashed", "fill=blue!10"), kept in order
+    extra: tuple[str, ...] = ()     # other options as written ("dashed", "rounded corners"), kept in order
+    fill: str | None = None         # the fill colour (fill=...), None: not filled
+    fill_opacity: float | None = None   # 0 to 1 (fill opacity=...), None: opaque
+    rounded: float | None = None    # the corners' radius in mm (rounded corners=...), None: sharp
 
     def __post_init__(self) -> None:
         if self.thickness is not None and self.thickness not in THICKNESSES \
                 and not LINE_WIDTH_RE.fullmatch(self.thickness):
             raise ValueError(f"unknown thickness {self.thickness!r}")
+        if self.fill_opacity is not None and not 0 <= self.fill_opacity <= 1:
+            raise ValueError(f"fill opacity must be 0 to 1: {self.fill_opacity!r}")
+        if self.rounded is not None and self.rounded <= 0:
+            raise ValueError(f"a corner radius must be positive: {self.rounded!r}")
         object.__setattr__(self, "extra", tuple(self.extra))
 
 
@@ -197,6 +204,65 @@ class Arrow:
 
 
 @dataclass(frozen=True)
+class BlockArrow:
+    """A broad arrow drawn as one outline that can be filled: a shaft `shaft` mm wide from (x1, y1) and a head
+    `head` mm wide and `head_length` mm long whose point is (x2, y2). Written as a closed path of its seven corners."""
+
+    x1: float
+    y1: float
+    x2: float
+    y2: float
+    shaft: float = 8.0
+    head: float = 16.0
+    head_length: float = 8.0
+    style: Style = field(default_factory=Style)
+    reveal: Reveal | None = None
+    line: str | None = field(default=None, compare=False)    # as read; written back while it still reads as this
+
+    @property
+    def corners(self) -> list[tuple[float, float]]:
+        """The outline's seven corners (mm): from the shaft's end on the left of the direction of travel, round by
+        the head's point, back to the shaft's end on the right. A head longer than the arrow takes all of it."""
+        dx, dy = self.x2 - self.x1, self.y2 - self.y1
+        length = math.hypot(dx, dy)
+        ux, uy = (dx / length, dy / length) if length else (1.0, 0.0)
+        nx, ny = uy, -ux                                    # the left side (y grows downwards)
+        neck = max(0.0, length - self.head_length)
+        bx, by = self.x1 + ux * neck, self.y1 + uy * neck   # where shaft meets head
+        s, h = self.shaft / 2, self.head / 2
+        return [(self.x1 + nx * s, self.y1 + ny * s), (bx + nx * s, by + ny * s), (bx + nx * h, by + ny * h),
+                (self.x2, self.y2), (bx - nx * h, by - ny * h), (bx - nx * s, by - ny * s),
+                (self.x1 - nx * s, self.y1 - ny * s)]
+
+    @property
+    def box(self) -> tuple[float, float, float, float]:
+        xs, ys = zip(*self.corners)
+        return min(xs), min(ys), max(xs), max(ys)
+
+
+def block_arrow_from(points: list[tuple[float, float]], tolerance: float = 0.01):
+    """(x1, y1, x2, y2, shaft, head, head_length) of the block arrow with these seven corners, None when they are not
+    one (within `tolerance` mm)."""
+    if len(points) != 7:
+        return None
+    (ax, ay), (gx, gy) = points[0], points[6]
+    x1, y1 = (ax + gx) / 2, (ay + gy) / 2
+    x2, y2 = points[3]
+    neck = ((points[2][0] + points[4][0]) / 2, (points[2][1] + points[4][1]) / 2)
+    shaft = math.hypot(ax - gx, ay - gy)
+    head = math.hypot(points[2][0] - points[4][0], points[2][1] - points[4][1])
+    head_length = math.hypot(x2 - neck[0], y2 - neck[1])
+    if math.hypot(x2 - x1, y2 - y1) < tolerance or shaft < tolerance or head < tolerance:
+        return None
+    # The corners are written to 0.001 mm: the sizes they give back are rounded to that.
+    x1, y1, x2, y2, shaft, head, head_length = (round(v, 3) for v in (x1, y1, x2, y2, shaft, head, head_length))
+    candidate = BlockArrow(x1, y1, x2, y2, shaft, head, head_length)
+    if any(math.hypot(px - cx, py - cy) > tolerance for (px, py), (cx, cy) in zip(points, candidate.corners)):
+        return None
+    return x1, y1, x2, y2, shaft, head, head_length
+
+
+@dataclass(frozen=True)
 class Unknown:
     """A line of the block the reader does not understand (a \\node, a comment, a shape written another way):
     written back unchanged and in place."""
@@ -204,12 +270,15 @@ class Unknown:
     text: str
 
 
-Shape = Union[Rect, Ellipse, Arrow]
-Item = Union[Rect, Ellipse, Arrow, Unknown]
+Shape = Union[Rect, Ellipse, Arrow, BlockArrow]
+Item = Union[Rect, Ellipse, Arrow, BlockArrow, Unknown]
+SHAPES = (Rect, Ellipse, Arrow, BlockArrow)
+FILLED = (Rect, Ellipse, BlockArrow)        # the shapes that can be filled
+ROUNDED = (Rect, BlockArrow)                # the shapes that can have rounded corners
 
 
 def is_shape(item: Item) -> bool:
-    return isinstance(item, (Rect, Ellipse, Arrow))
+    return isinstance(item, SHAPES)
 
 
 @dataclass(frozen=True)

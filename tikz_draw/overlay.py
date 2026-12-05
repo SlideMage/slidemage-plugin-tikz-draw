@@ -25,8 +25,8 @@ from PySide6.QtWidgets import (QColorDialog, QFrame, QGridLayout, QHBoxLayout, Q
                                QVBoxLayout, QWidget, QWidgetAction)
 
 from . import geometry as g
-from .model import (DEFAULT_COLOR, DEFAULT_THICKNESS, MENU_THICKNESSES, TIP_LABELS, TIPS, Arrow, Drawing,
-                    Ellipse, Rect, Style, line_width, reveal_for, width_pt)
+from .model import (DEFAULT_COLOR, DEFAULT_THICKNESS, FILLED, MENU_THICKNESSES, ROUNDED, TIP_LABELS, TIPS, Arrow,
+                    BlockArrow, Drawing, Ellipse, Rect, Style, is_shape, line_width, reveal_for, width_pt)
 from .tips import tip_shape
 from .source_block import BlockError, drawing_of, with_drawing
 from .tikz_read import DEFINECOLOR_RE, read_line
@@ -48,8 +48,11 @@ DEFAULT_COLORS = {
 NOT_OFFERED = {"c_canvas", "c_card", "c_primary_white", "c_text_on_accent"}
 TOOLS = (("select", "near_me", "Select (V)", Qt.Key.Key_V), ("rect", "crop_square", "Rectangle (R)", Qt.Key.Key_R),
          ("ellipse", "radio_button_unchecked", "Ellipse (E)", Qt.Key.Key_E),
-         ("line", "horizontal_rule", "Line (L); arrow tips from the tip menu", Qt.Key.Key_L))
-KINDS = {"rect": Rect, "ellipse": Ellipse, "line": Arrow}
+         ("line", "horizontal_rule", "Line (L); arrow tips from the tip menu", Qt.Key.Key_L),
+         ("block", "forward", "Block arrow (B): drag from its tail to its point", Qt.Key.Key_B))
+KINDS = {"rect": Rect, "ellipse": Ellipse, "line": Arrow, "block": BlockArrow}
+TRANSPARENCIES = (0, 25, 50, 75)    # the fill menu's transparencies, in per cent
+ROUNDINGS = (1.0, 2.0, 3.0, 5.0)    # the corner menu's radii, in mm
 NO_TIPS = ("none", "none")      # a new line's tips (start, end)
 PASTE_OFFSET_MM = 5.0           # a shape pasted where its copy already lies moves this far right and down
 TIP_ICON_PX = 40                # the tip menu's icons, square, so a tip's shape shows
@@ -97,11 +100,18 @@ def paint_color(name: str | None, drawing: Drawing, fallback: str, page=None) ->
 
 def new_shape(kind: type, x1: float, y1: float, x2: float, y2: float, style: Style,
               tips: tuple[str, str] = NO_TIPS):
-    """The shape a drag from (x1, y1) to (x2, y2) makes (mm); a line gets `tips` (start, end)."""
+    """The shape a drag from (x1, y1) to (x2, y2) makes (mm); a line gets `tips` (start, end). Of `style`, a shape
+    takes what it can show: no fill on a line, rounded corners only on a rectangle or block arrow."""
+    if kind not in FILLED:
+        style = replace(style, fill=None, fill_opacity=None)
+    if kind not in ROUNDED:
+        style = replace(style, rounded=None)
     if kind is Ellipse:
         return Ellipse((x1 + x2) / 2, (y1 + y2) / 2, abs(x2 - x1) / 2, abs(y2 - y1) / 2, style)
     if kind is Arrow:
         return Arrow(x1, y1, x2, y2, style, start=tips[0], end=tips[1])
+    if kind is BlockArrow:
+        return BlockArrow(x1, y1, x2, y2, style=style)
     return Rect(*Rect(x1, y1, x2, y2).box, style)
 
 
@@ -109,6 +119,8 @@ def default_shape(kind: type, x: float, y: float, style: Style, tips: tuple[str,
     """The shape a click at (x, y) makes: 30 x 15 mm from there, a line 20 mm long to the right."""
     if kind is Arrow:
         return new_shape(Arrow, x, y, x + ARROW_LENGTH, y, style, tips)
+    if kind is BlockArrow:
+        return new_shape(BlockArrow, x, y, x + DEFAULT_SIZE[0], y, style)
     return new_shape(kind, x, y, x + DEFAULT_SIZE[0], y + DEFAULT_SIZE[1], style)
 
 
@@ -130,7 +142,7 @@ def read_clipboard(text: str) -> tuple[list, list[tuple[str, str]]]:
             colors.append((match.group(1), match.group(2).upper()))
         elif line:
             item = read_line(line)
-            if isinstance(item, (Rect, Ellipse, Arrow)):
+            if is_shape(item):
                 shapes.append(item)
     return shapes, colors
 
@@ -157,6 +169,29 @@ def pasted(drawing: Drawing, shapes: list, colors: list[tuple[str, str]], keep_r
         taken.add(bare(shape))
         drawing = drawing.adding(shape)
     return drawing
+
+
+def rounded_path(points: list[QPointF], radius: float) -> QPainterPath:
+    """A closed outline through `points` with each corner rounded off `radius` px back along both of its sides (at
+    most half a side), as TikZ's rounded corners do."""
+    path = QPainterPath()
+    count = len(points)
+    for k in range(count):
+        before, corner, after = points[k - 1], points[k], points[(k + 1) % count]
+
+        def toward(target: QPointF) -> QPointF:
+            dx, dy = target.x() - corner.x(), target.y() - corner.y()
+            length = math.hypot(dx, dy)
+            r = min(radius, length / 2)
+            return QPointF(corner.x() + dx / length * r, corner.y() + dy / length * r) if length else corner
+        enter, leave = toward(before), toward(after)
+        if k == 0:
+            path.moveTo(enter)
+        else:
+            path.lineTo(enter)
+        path.quadTo(corner, leave)
+    path.closeSubpath()
+    return path
 
 
 def step_button_style(theme, shown: bool, on_show: bool) -> str:
@@ -274,6 +309,10 @@ class DrawOverlay(QWidget):
         self.color_button.clicked.connect(self._color_menu)
         self.width_button = self.host.IconButton("line_weight", "Thickness")
         self.width_button.clicked.connect(self._width_menu)
+        self.fill_button = self.host.IconButton("format_color_fill", "Fill and transparency")
+        self.fill_button.clicked.connect(self._fill_menu)
+        self.round_button = self.host.IconButton("rounded_corner", "Corner rounding")
+        self.round_button.clicked.connect(self._round_menu)
         self.tip_button = self.host.IconButton("arrow_right_alt", "Arrow tips")
         self.tip_button.clicked.connect(self._tip_menu)
         self.layer_button = self.host.IconButton("flip_to_front", "Drawing order (PgUp, PgDn)")
@@ -283,8 +322,8 @@ class DrawOverlay(QWidget):
         done = self.host.IconButton("close", "Close drawing (Esc)")
         done.clicked.connect(self.context.close)
         self.close_button = done
-        for widget in (self.color_button, self.width_button, self.tip_button, self.layer_button, self.delete_button,
-                       done):
+        for widget in (self.color_button, self.width_button, self.fill_button, self.round_button, self.tip_button,
+                       self.layer_button, self.delete_button, done):
             row.addWidget(widget)
         outer.addLayout(row)
         # The selected shape's reveal steps: one button per step of the slide, pressed where the shape shows.
@@ -310,11 +349,14 @@ class DrawOverlay(QWidget):
             if hasattr(button, "set_active"):
                 button.set_active(key == self.tool)
         selected = self.selected_shape()
-        for widget in (self.color_button, self.width_button, self.tip_button):
+        for widget in (self.color_button, self.width_button, self.fill_button, self.round_button, self.tip_button):
             widget.setEnabled(editable)
-        # Only a line takes tips: no tip button while a rectangle or an ellipse is selected or about to be drawn.
-        self.tip_button.setVisible(isinstance(selected, Arrow)
-                                   or selected is None and self.tool in ("select", "line"))
+        # A button only for the shapes it applies to: the selected one, else the one the tool draws (with Select and
+        # nothing selected, all of them: they set what new shapes get).
+        kind = type(selected) if selected is not None else KINDS.get(self.tool)
+        self.tip_button.setVisible(kind in (None, Arrow))
+        self.fill_button.setVisible(kind is None or kind in FILLED)
+        self.round_button.setVisible(kind is None or kind in ROUNDED)
         self.delete_button.setEnabled(editable and selected is not None)
         self.layer_button.setEnabled(editable and selected is not None and len(self.drawing.shapes) > 1)
         self._sync_steps(selected if editable else None)
@@ -395,6 +437,73 @@ class DrawOverlay(QWidget):
 
     def _width_menu(self) -> None:
         self.width_menu().exec(self.width_button.mapToGlobal(self.width_button.rect().bottomLeft()))
+
+    def fill_menu(self) -> QMenu:
+        """The fill menu: No fill, the colours of the colour menu, Custom…, and the fill's transparency."""
+        menu = QMenu(self)
+        style = self.current_style()
+        action = menu.addAction("No fill", lambda: self.set_fill(None))
+        action.setCheckable(True)
+        action.setChecked(style.fill is None)
+        entries = color_choices(self.page) + [(name, "#" + rgb, f"Custom #{rgb}") for name, rgb in self.drawing.colors]
+        for name, rgb, label in entries:
+            action = menu.addAction(self.host.icon("circle", rgb), label, lambda name=name: self.set_fill(name))
+            action.setCheckable(True)
+            action.setChecked(name == style.fill)
+            action.setToolTip(name)
+        menu.addAction("Custom…", self._custom_fill)
+        menu.addSeparator()
+        menu.addSection("Transparency")
+        current = round((1 - (style.fill_opacity if style.fill_opacity is not None else 1)) * 100)
+        choices = list(TRANSPARENCIES) + ([current] if current not in TRANSPARENCIES else [])
+        for percent in sorted(choices):
+            action = menu.addAction(f"{percent} %", lambda percent=percent: self.set_transparency(percent))
+            action.setCheckable(True)
+            action.setChecked(percent == current)
+            action.setEnabled(style.fill is not None)
+        action = menu.addAction("Other…", self._other_transparency)
+        action.setEnabled(style.fill is not None)
+        return menu
+
+    def _fill_menu(self) -> None:
+        self.fill_menu().exec(self.fill_button.mapToGlobal(self.fill_button.rect().bottomLeft()))
+
+    def _custom_fill(self) -> None:
+        color = QColorDialog.getColor(parent=self, title="Fill colour")
+        if color.isValid():
+            self.set_fill(color.name()[1:].upper(), custom=True)
+
+    def _other_transparency(self) -> None:
+        opacity = self.current_style().fill_opacity
+        percent, ok = QInputDialog.getInt(self, "Fill transparency", "Transparency in per cent:",
+                                          round((1 - (opacity if opacity is not None else 1)) * 100), 0, 100)
+        if ok:
+            self.set_transparency(percent)
+
+    def round_menu(self) -> QMenu:
+        """The corner menu: sharp, a few radii, Other… for any."""
+        menu = QMenu(self)
+        current = self.current_style().rounded
+        choices = list(ROUNDINGS) + ([current] if current is not None and current not in ROUNDINGS else [])
+        action = menu.addAction("Sharp corners", lambda: self.set_rounded(None))
+        action.setCheckable(True)
+        action.setChecked(current is None)
+        for radius in sorted(choices):
+            action = menu.addAction(f"Rounded, {radius:g} mm", lambda radius=radius: self.set_rounded(radius))
+            action.setCheckable(True)
+            action.setChecked(radius == current)
+        menu.addSeparator()
+        menu.addAction("Other…", self._other_rounding)
+        return menu
+
+    def _round_menu(self) -> None:
+        self.round_menu().exec(self.round_button.mapToGlobal(self.round_button.rect().bottomLeft()))
+
+    def _other_rounding(self) -> None:
+        radius, ok = QInputDialog.getDouble(self, "Corner rounding", "Corner radius in mm:",
+                                            self.current_style().rounded or 2.0, 0.1, 50.0, 1, step=0.5)
+        if ok:
+            self.set_rounded(round(radius, 1))
 
     def current_tips(self) -> tuple[str, str]:
         """The tips (start, end) the tip menu ticks: the selected line's, else the ones new lines get."""
@@ -481,7 +590,7 @@ class DrawOverlay(QWidget):
         if self.selected is None or self.selected >= len(self.drawing.items):
             return None
         shape = self.drawing.items[self.selected]
-        return shape if isinstance(shape, (Rect, Ellipse, Arrow)) else None
+        return shape if is_shape(shape) else None
 
     def page_map(self) -> g.PageMap | None:
         if self.page is None:
@@ -573,6 +682,45 @@ class DrawOverlay(QWidget):
             shape = drawing.items[index]
             return drawing.with_item(index, replace(shape, style=replace(shape.style, color=color)))
         self.commit(change, lambda d: index)
+
+    def _restyle_kinds(self, kinds: tuple, **changes) -> None:
+        """Change the style of new shapes and, if it is of `kinds`, of the selected one."""
+        self.style = replace(self.style, **changes)
+        if isinstance(self.selected_shape(), kinds):
+            self._restyle(lambda shape: replace(shape, style=replace(shape.style, **changes)))
+        else:
+            self._sync_palette()
+
+    def set_fill(self, name: str | None, custom: bool = False) -> None:
+        """Fill the selected rectangle, ellipse or block arrow (and new ones) with colour `name` (a custom RRGGBB with
+        `custom`); None: no fill."""
+        if not custom:
+            changes = {"fill": name} if name is not None else {"fill": None, "fill_opacity": None}
+            self._restyle_kinds(FILLED, **changes)
+            return
+        rgb, name = name, with_custom_color(Drawing(), name)[1]
+        self.style = replace(self.style, fill=name)
+        index = self.selected
+        if not isinstance(self.selected_shape(), FILLED):
+            self._sync_palette()
+            return
+
+        def change(drawing):
+            drawing = with_custom_color(drawing, rgb)[0]
+            if index >= len(drawing.items):
+                return drawing
+            shape = drawing.items[index]
+            return drawing.with_item(index, replace(shape, style=replace(shape.style, fill=name)))
+        self.commit(change, lambda d: index)
+
+    def set_transparency(self, percent: int) -> None:
+        """The fill's transparency in per cent (0: opaque)."""
+        percent = max(0, min(100, int(percent)))
+        self._restyle_kinds(FILLED, fill_opacity=None if percent == 0 else round(1 - percent / 100, 2))
+
+    def set_rounded(self, radius: float | None) -> None:
+        """Round the corners of the selected rectangle or block arrow (and new ones) by `radius` mm; None: sharp."""
+        self._restyle_kinds(ROUNDED, rounded=radius)
 
     def set_thickness(self, thickness: str) -> None:
         value = None if thickness == DEFAULT_THICKNESS else thickness
@@ -803,7 +951,7 @@ class DrawOverlay(QWidget):
             return None, shape if free else g.snapped(shape)
         if what == "handle":
             index, handle, shape = self.drag[1:]
-            if shift and isinstance(shape, Arrow):
+            if shift and isinstance(shape, (Arrow, BlockArrow)) and handle in ("start", "end"):
                 fixed = (shape.x2, shape.y2) if handle == "start" else (shape.x1, shape.y1)
                 x, y = g.constrained(fixed[0], fixed[1], x, y, Arrow)
             moved = g.drag_handle(shape, handle, x, y)
@@ -917,6 +1065,19 @@ class DrawOverlay(QWidget):
             pen.setStyle(Qt.PenStyle.DotLine)
         painter.setPen(pen)
         painter.setBrush(Qt.BrushStyle.NoBrush)
+        style = shape.style
+        if style.fill is not None and isinstance(shape, FILLED):
+            fill = paint_color(style.fill, self.drawing, theme.text, self.page)
+            fill.setAlpha(round(alpha * (style.fill_opacity if style.fill_opacity is not None else 1)))
+            painter.setBrush(fill)
+        radius = (style.rounded or 0) * page.px_per_mm if isinstance(shape, ROUNDED) else 0
+        if isinstance(shape, BlockArrow):
+            points = [QPointF(*page.to_px(x, y)) for x, y in shape.corners]
+            if radius:
+                painter.drawPath(rounded_path(points, radius))
+            else:
+                painter.drawPolygon(points)
+            return
         if isinstance(shape, Arrow):
             start, end = QPointF(*page.to_px(shape.x1, shape.y1)), QPointF(*page.to_px(shape.x2, shape.y2))
             paint_arrow(painter, start, end, page.rect[2] / page.size_pt[0], line_pt, shape.start, shape.end, color,
@@ -928,6 +1089,8 @@ class DrawOverlay(QWidget):
         rect = QRectF(x1, y1, x2 - x1, y2 - y1)
         if isinstance(shape, Ellipse):
             painter.drawEllipse(rect)
+        elif radius:
+            painter.drawRoundedRect(rect, radius, radius)
         else:
             painter.drawRect(rect)
 

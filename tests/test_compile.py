@@ -157,3 +157,17 @@ def test_every_tip_compiles_and_the_overlay_draws_it_where_tikz_does(tmp_path_fa
         tolerance = 0.12 * length if tip == "Kite" else 0.25
         assert 120 - back == pytest.approx(length, abs=tolerance), (tip, 120 - back, length)
         assert start_back - 20 == pytest.approx(length, abs=tolerance), (tip, start_back - 20, length)
+
+
+def test_fills_rounded_corners_and_a_block_arrow_compile_where_they_should(render):
+    """A see-through blue rectangle with rounded corners and a red block arrow: both are filled in the PDF, in their
+    colour and opacity, within their millimetres."""
+    from tikz_draw.model import BlockArrow
+    drawing = Drawing((Rect(20, 30, 60, 50, Style(color="black", fill="tdraw-3366CC", fill_opacity=0.5, rounded=3)),
+                       BlockArrow(80, 40, 120, 40, style=Style(fill="c_custom_red"))),
+                      colors=(("tdraw-3366CC", "3366CC"),))
+    (drawings, _), = render(with_drawing(SLIDE, drawing))
+    fills = [(tuple(round(v * MM) for v in d["rect"]), d.get("fill"), d.get("fill_opacity")) for d in drawings
+             if d.get("fill") and (near(d["fill"], BLUE) or near(d["fill"], RED))]
+    assert ((20, 30, 60, 50), pytest.approx(BLUE, abs=0.01), 0.5) in fills
+    assert ((80, 32, 120, 48), pytest.approx(RED, abs=0.01), 1.0) in fills

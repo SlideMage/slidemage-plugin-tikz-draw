@@ -12,8 +12,8 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-from .model import (LINE_WIDTH_RE, THICKNESSES, TIPS, line_width, Arrow, Drawing, Ellipse, Item, Rect, Reveal, Style,
-                    Unknown)
+from .model import (LINE_WIDTH_RE, THICKNESSES, TIPS, line_width, Arrow, BlockArrow, Drawing, Ellipse, Item, Rect,
+                    Reveal, Style, Unknown, block_arrow_from)
 
 TO_MM = {"": 1.0, "mm": 1.0, "cm": 10.0, "in": 25.4, "bp": 25.4 / 72, "pt": 25.4 / 72.27}
 NUMBER = r"-?(?:\d+\.?\d*|\.\d+)"
@@ -33,6 +33,10 @@ SPEC_PART_RE = re.compile(r"\s*(\d+)\s*(?:(-)\s*(\d+)?)?\s*\Z")
 DEFINECOLOR_RE = re.compile(r"\\definecolor\s*\{([^}]+)\}\s*\{HTML\}\s*\{([0-9A-Fa-f]{6})\}\s*\Z")
 COLOR_RE = re.compile(r"[A-Za-z][\w-]*(?:!\d+(?:![A-Za-z][\w-]*)?)*\Z")
 # An arrow option: "->", "<->", "-{Stealth}", "{Latex}-{Latex}", "-Kite" (sides "<", ">", a tip name or one in braces).
+POLYGON_RE = re.compile(r"\s*--\s*".join([POINT] * 7) + r"\s*--\s*cycle\s*\Z")
+FILL_RE = re.compile(r"fill\s*=\s*(.+)\Z")
+FILL_OPACITY_RE = re.compile(rf"fill opacity\s*=\s*({NUMBER})\s*\Z")
+ROUNDED_RE = re.compile(rf"rounded corners\s*=\s*{LENGTH}\s*\Z")
 TIP_OPTION_RE = re.compile(r"(<|>|\{[^{}]*\}|[A-Z]\w*)?-(<|>|\{[^{}]*\}|[A-Z]\w*)?\Z")
 NOT_COLORS = {"dashed", "dotted", "solid", "double", "transform", "draw", "fill", "ultra", "very", "rounded",
               "sharp", "smooth", "overlay", "help", "lines"}
@@ -115,7 +119,7 @@ def read_tip(option: str) -> tuple[str, str] | None:
 def _style(opts: list[str], arrow: bool) -> tuple[Style, tuple[str, str]] | None:
     """The Style of the options and the line's tips (start, end), ("none", "none") without any; None when they do not
     fit the kind (only a line may have tips, at most one tip option, tips the editor can show)."""
-    color = thickness = None
+    color = thickness = fill = opacity = opacity_text = rounded = None
     extra = []
     tips = [found for opt in opts if (found := read_tip(opt)) is not None]
     if len(tips) > 1 or (tips and (not arrow or "?" in tips[0])):
@@ -129,9 +133,19 @@ def _style(opts: list[str], arrow: bool) -> tuple[Style, tuple[str, str]] | None
             thickness = line_width(float(width.group(1)))
         elif color is None and COLOR_RE.match(opt) and opt not in NOT_COLORS:
             color = opt
+        elif fill is None and (match := FILL_RE.match(opt)) and COLOR_RE.match(match.group(1).strip()):
+            fill = match.group(1).strip()
+        elif opacity is None and (match := FILL_OPACITY_RE.match(opt)) and 0 <= float(match.group(1)) <= 1:
+            opacity, opacity_text = float(match.group(1)), opt
+        elif rounded is None and (match := ROUNDED_RE.match(opt)) and float(match.group(1)) > 0:
+            rounded = _mm(match.group(1), match.group(2))
         else:
             extra.append(opt)
-    return Style(color, thickness, tuple(extra)), (tips[0] if tips else ("none", "none"))
+    if opacity is not None and fill is None:
+        extra.append(opacity_text)       # an opacity without a fill: kept as written, not shown
+        opacity = None
+    style = Style(color, thickness, tuple(extra), fill, opacity, rounded)
+    return style, (tips[0] if tips else ("none", "none"))
 
 
 def _shape(command: str, reveal: Reveal | None, line: str) -> Item | None:
@@ -150,6 +164,10 @@ def _shape(command: str, reveal: Reveal | None, line: str) -> Item | None:
     if found is None:
         return None
     style = found[0]
+    if match := POLYGON_RE.match(path):
+        points = [_point(match.groups(), 4 * k) for k in range(7)]
+        found = block_arrow_from(points)
+        return BlockArrow(*found, style, reveal, line) if found is not None else None
     if match := RECT_RE.match(path):
         (x1, y1), (x2, y2) = _point(match.groups(), 0), _point(match.groups(), 4)
         return Rect(x1, y1, x2, y2, style, reveal, line)
