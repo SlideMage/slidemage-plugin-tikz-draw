@@ -8,12 +8,33 @@ default (c_custom_red, thick, no fill); options the editor does not set are kept
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field, replace
 from typing import Union
 
 DEFAULT_COLOR = "c_custom_red"
 DEFAULT_THICKNESS = "thick"
-THICKNESSES = ("thin", "thick", "very thick", "ultra thick")
+# TikZ's named line widths and their widths in pt; the menu offers MENU_THICKNESSES, any number as "line width=Npt".
+WIDTH_PT = {"ultra thin": 0.1, "very thin": 0.2, "thin": 0.4, "semithick": 0.6, "thick": 0.8, "very thick": 1.2,
+            "ultra thick": 1.6}
+THICKNESSES = tuple(WIDTH_PT)
+MENU_THICKNESSES = ("thin", "thick", "very thick", "ultra thick")
+LINE_WIDTH_RE = re.compile(r"line width\s*=\s*(\d+(?:\.\d+)?|\.\d+)\s*pt")
+
+
+def line_width(pt: float) -> str:
+    """The thickness option of a line `pt` points wide: a named one when TikZ has that width, else "line width=Npt"."""
+    for name, width in WIDTH_PT.items():
+        if abs(width - pt) < 1e-9:
+            return name
+    return f"line width={pt:g}pt"
+
+
+def width_pt(thickness: str | None) -> float:
+    """How many points wide a thickness option (None: the default) draws."""
+    thickness = thickness or DEFAULT_THICKNESS
+    match = LINE_WIDTH_RE.fullmatch(thickness)
+    return float(match.group(1)) if match else WIDTH_PT[thickness]
 REVEAL_MACROS = ("deckrevealfinal", "deckreveal", "visible")    # what may wrap a shape; the editor writes the first
 
 
@@ -26,7 +47,8 @@ class Style:
     extra: tuple[str, ...] = ()     # other options as written ("dashed", "fill=blue!10"), kept in order
 
     def __post_init__(self) -> None:
-        if self.thickness is not None and self.thickness not in THICKNESSES:
+        if self.thickness is not None and self.thickness not in THICKNESSES \
+                and not LINE_WIDTH_RE.fullmatch(self.thickness):
             raise ValueError(f"unknown thickness {self.thickness!r}")
         object.__setattr__(self, "extra", tuple(self.extra))
 

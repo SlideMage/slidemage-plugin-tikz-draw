@@ -14,21 +14,29 @@ import math
 from dataclasses import replace
 
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen, QPolygonF
-from PySide6.QtWidgets import (QColorDialog, QFrame, QHBoxLayout, QLabel, QMenu, QSpinBox, QToolButton, QVBoxLayout,
-                               QWidget)
+from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap, QPolygonF
+from PySide6.QtWidgets import (QColorDialog, QFrame, QHBoxLayout, QInputDialog, QLabel, QMenu, QSpinBox, QVBoxLayout, QWidget)
 
 from . import geometry as g
-from .model import DEFAULT_COLOR, DEFAULT_THICKNESS, THICKNESSES, Arrow, Drawing, Ellipse, Rect, Reveal, Style
+from .model import (DEFAULT_COLOR, DEFAULT_THICKNESS, MENU_THICKNESSES, Arrow, Drawing, Ellipse, Rect, Reveal, Style,
+                    line_width, width_pt)
 from .source_block import BlockError, drawing_of, with_drawing
 from .tikz_write import with_custom_color
 
-# The palette's colours (decision 9): SlideMage's marker red, black, the text colour and the accent blue, by the names
-# SlideMage_setup.tex defines, with their colours for painting.
-PALETTE = (("c_custom_red", "#cc0000", "Red"), ("black", "#000000", "Black"), ("c_text", "#1e1e1e", "Text colour"),
-           ("c_primary_highlight", "#0066cc", "Accent blue"))
-KNOWN = {name: rgb for name, rgb, _ in PALETTE}
-WIDTH_PT = {"thin": 0.4, "thick": 0.8, "very thick": 1.2, "ultra thick": 1.6}
+# The colour menu: the marker red and black first, then the deck's theme colours by their LaTeX names. The deck's own
+# values come from the page (PreviewPage.colors, SlideMage 1.3); these are SlideMage_setup.tex's, for SlideMage 1.2
+# and for a page whose colours are not known.
+FIRST = (("c_custom_red", "Red"), ("black", "Black"))
+DEFAULT_COLORS = {
+    "c_text": "#1e1e1e", "c_primary_dark": "#1e1e1e", "c_primary_highlight": "#0066cc", "c_primary_gray": "#6f6f6f",
+    "c_secondary_violet": "#ba68c8", "c_secondary_blue": "#3d8fe0", "c_secondary_green": "#4caf50",
+    "c_secondary_red": "#f04848", "c_secondary_orange": "#ffb74d", "c_secondary_yellow": "#ffd500",
+    "c_tertiary_violet": "#dcb4e4", "c_tertiary_blue": "#9ec7f0", "c_tertiary_green": "#81c784",
+    "c_tertiary_red": "#f8a4a4", "c_tertiary_orange": "#ffdba6", "c_tertiary_yellow": "#ffe066",
+    "c_tertiary_gray": "#e4e4e4", "c_custom_gray": "#2d2d2d", "c_custom_red": "#cc0000", "c_custom_green": "#1a8a1a",
+    "c_custom_brown": "#996600", "black": "#000000", "white": "#ffffff"}
+# Role colours that are a background or follow the light/dark mode of a surface: not for lines on the slide.
+NOT_OFFERED = {"c_canvas", "c_card", "c_primary_white", "c_text_on_accent"}
 TOOLS = (("select", "near_me", "Select (V)", Qt.Key.Key_V), ("rect", "crop_square", "Rectangle (R)", Qt.Key.Key_R),
          ("ellipse", "radio_button_unchecked", "Ellipse (E)", Qt.Key.Key_E),
          ("arrow", "arrow_right_alt", "Arrow (A)", Qt.Key.Key_A))
@@ -40,10 +48,31 @@ DEFAULT_SIZE = (30.0, 15.0)
 ARROW_LENGTH = 20.0
 
 
-def paint_color(name: str | None, drawing: Drawing, fallback: str) -> QColor:
-    """The colour to paint a shape of colour `name` (None: the default) in."""
+def page_colors(page) -> dict[str, str]:
+    """{LaTeX name: "#rrggbb"} the page is typeset with: the deck's (PreviewPage.colors) over SlideMage's defaults."""
+    return {**DEFAULT_COLORS, **(getattr(page, "colors", None) or {})}
+
+
+def color_label(name: str) -> str:
+    """A menu label for a LaTeX colour name: "c_primary_highlight" -> "Primary highlight"."""
+    return (name[2:] if name.startswith("c_") else name).replace("_", " ").capitalize()
+
+
+def color_choices(page) -> list[tuple[str, str, str]]:
+    """The colour menu: (name, "#rrggbb", label), the marker red and black first, then the page's colours in the
+    order SlideMage lists them (role colours, then the palette), backgrounds left out."""
+    colors = page_colors(page)
+    first = [(name, colors[name], label) for name, label in FIRST]
+    order = list(getattr(page, "colors", None) or {}) or list(DEFAULT_COLORS)
+    rest = [(name, colors[name], color_label(name)) for name in order
+            if name not in dict(FIRST) and name not in NOT_OFFERED and name != "white"]
+    return first + rest
+
+
+def paint_color(name: str | None, drawing: Drawing, fallback: str, page=None) -> QColor:
+    """The colour to paint a shape of colour `name` (None: the default) in: the deck's value of a theme colour."""
     name = name or DEFAULT_COLOR
-    rgb = KNOWN.get(name) or dict(drawing.colors).get(name)
+    rgb = page_colors(page).get(name) or dict(drawing.colors).get(name)
     if rgb:
         return QColor(rgb if rgb.startswith("#") else "#" + rgb)
     color = QColor(name)        # plain names TikZ shares with SVG: red, blue, ...
@@ -116,8 +145,9 @@ class DrawOverlay(QWidget):
         self.step.valueChanged.connect(self._step_changed)
         self.delete_button = self.host.IconButton("delete", "Delete (Del)")
         self.delete_button.clicked.connect(self.delete_selected)
-        done = self.host.IconButton("check", "Done (Esc)")
+        done = self.host.IconButton("close", "Close drawing (Esc)")
         done.clicked.connect(self.context.close)
+        self.close_button = done
         for widget in (self.color_button, self.width_button, self.step, self.delete_button, done):
             row.addWidget(widget)
         outer.addLayout(row)
@@ -159,26 +189,72 @@ class DrawOverlay(QWidget):
         super().resizeEvent(event)
         self._place_palette()
 
-    def _color_menu(self) -> None:
+    def current_style(self) -> Style:
+        """The style the menus tick: the selected shape's, else the one new shapes get."""
+        shape = self.selected_shape()
+        return shape.style if shape is not None else self.style
+
+    def color_menu(self) -> QMenu:
+        """The colour menu, the current colour ticked."""
         menu = QMenu(self)
-        for name, rgb, label in PALETTE:
-            menu.addAction(self.host.icon("circle", rgb), label, lambda name=name: self.set_color(name))
-        for name, rgb in self.drawing.colors:
-            menu.addAction(self.host.icon("circle", "#" + rgb), name, lambda name=name: self.set_color(name))
+        current = self.current_style().color or DEFAULT_COLOR
+        entries = color_choices(self.page) + [(name, "#" + rgb, f"Custom #{rgb}") for name, rgb in self.drawing.colors]
+        for name, rgb, label in entries:
+            action = menu.addAction(self.host.icon("circle", rgb), label, lambda name=name: self.set_color(name))
+            action.setCheckable(True)
+            action.setChecked(name == current)
+            action.setToolTip(name)
         menu.addSeparator()
         menu.addAction("Custom…", self._custom_color)
-        menu.exec(self.color_button.mapToGlobal(self.color_button.rect().bottomLeft()))
+        return menu
+
+    def _color_menu(self) -> None:
+        self.color_menu().exec(self.color_button.mapToGlobal(self.color_button.rect().bottomLeft()))
 
     def _custom_color(self) -> None:
         color = QColorDialog.getColor(parent=self, title="Shape colour")
         if color.isValid():
             self.set_color(color.name()[1:].upper(), custom=True)
 
-    def _width_menu(self) -> None:
+    def _line_icon(self, pt: float) -> QIcon:
+        """A short line `pt` points thick (2 px per pt, at least 1 px), in the text colour."""
+        pixmap = QPixmap(48, 16)
+        pixmap.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(QPen(QColor(self.host.theme().text), max(1.0, pt * 2), Qt.PenStyle.SolidLine,
+                            Qt.PenCapStyle.FlatCap))
+        painter.drawLine(QPointF(4, 8), QPointF(44, 8))
+        painter.end()
+        return QIcon(pixmap)
+
+    def width_menu(self) -> QMenu:
+        """The thickness menu: a line of each width with its width in pt, the current one ticked, and Other… for any
+        width (written as line width=Npt)."""
         menu = QMenu(self)
-        for thickness in THICKNESSES:
-            menu.addAction(thickness, lambda thickness=thickness: self.set_thickness(thickness))
-        menu.exec(self.width_button.mapToGlobal(self.width_button.rect().bottomLeft()))
+        current = self.current_style().thickness or DEFAULT_THICKNESS
+        choices = list(MENU_THICKNESSES)
+        if current not in choices:
+            choices.append(current)          # a width set by number or by hand: shown so it can be ticked
+        for thickness in sorted(choices, key=width_pt):
+            pt = width_pt(thickness)
+            action = menu.addAction(self._line_icon(pt), f"{pt:g} pt",
+                                    lambda thickness=thickness: self.set_thickness(thickness))
+            action.setCheckable(True)
+            action.setChecked(thickness == current)
+            action.setToolTip(thickness)
+        menu.addSeparator()
+        menu.addAction("Other…", self._other_width)
+        return menu
+
+    def _width_menu(self) -> None:
+        self.width_menu().exec(self.width_button.mapToGlobal(self.width_button.rect().bottomLeft()))
+
+    def _other_width(self) -> None:
+        pt, ok = QInputDialog.getDouble(self, "Line thickness", "Thickness in points:",
+                                        width_pt(self.current_style().thickness), 0.1, 20.0, 1, step=0.1)
+        if ok:
+            self.set_thickness(line_width(round(pt, 1)))
 
     # -- state -----------------------------------------------------------------------------------------------------
 
@@ -435,10 +511,10 @@ class DrawOverlay(QWidget):
 
     def _paint_shape(self, painter: QPainter, page: g.PageMap, shape, alpha: int) -> None:
         theme = self.host.theme()
-        color = paint_color(shape.style.color, self.drawing, theme.text)
+        color = paint_color(shape.style.color, self.drawing, theme.text, self.page)
         color.setAlpha(alpha)
-        width_pt = WIDTH_PT.get(shape.style.thickness or DEFAULT_THICKNESS, 0.8)
-        pen = QPen(color, max(1.0, width_pt * page.rect[2] / page.size_pt[0]))
+        line_pt = width_pt(shape.style.thickness)
+        pen = QPen(color, max(1.0, line_pt * page.rect[2] / page.size_pt[0]))
         if any(opt in ("dashed", "densely dashed", "loosely dashed") for opt in shape.style.extra):
             pen.setStyle(Qt.PenStyle.DashLine)
         elif any(opt in ("dotted", "densely dotted", "loosely dotted") for opt in shape.style.extra):
