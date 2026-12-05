@@ -37,10 +37,10 @@ def render(tmp_path_factory):
     ctx = project.ProjectContext.at(root)
     path = ctx.slides_dir / "zz1-EN-Draw-current.tex"
 
-    def render(text):
+    def render(text, version="instructor"):
         path.write_text(text, encoding="utf-8")
         log = []
-        pdf = preview_target.render_text(preview_target.for_path(ctx, path), text, "instructor", "EN",
+        pdf = preview_target.render_text(preview_target.for_path(ctx, path), text, version, "EN",
                                          log=log.append, all_steps=True)
         assert pdf is not None, "\n".join(log[-30:])
         with pymupdf.open(pdf) as doc:
@@ -83,3 +83,29 @@ def test_the_shapes_land_where_their_millimetres_say_and_the_slide_text_does_not
         return [(round(w[0], 1), round(w[1], 1), w[4]) for w in words]
 
     assert placed(pages[0][1]) == placed(plain[0][1])     # the block takes no room on the slide
+
+
+def test_steps_with_gaps_and_a_shape_hidden_on_the_last_step(render):
+    """Red shows on steps 1 and 3 (\\deckrevealfinal[1,3]), blue only on step 2 (\\deckonly<2>[instructor]): the
+    instructor deck has three pages; a version that shows only the final page has red and leaves blue out."""
+    drawing = Drawing((Rect(20, 30, 60, 50, reveal=Reveal(((1, 1), (3, None)))),
+                       Rect(120, 60, 150, 80, Style(color="tdraw-3366CC"), Reveal(((2, 2),), "deckonly"))),
+                      colors=(("tdraw-3366CC", "3366CC"),))
+    text = with_drawing(SLIDE, drawing)
+    assert "\\deckrevealfinal[1,3]{" in text and "\\deckonly<2>[instructor]{" in text
+
+    def colours(drawings):
+        found = set()
+        for d in drawings:
+            color = d.get("color")
+            if color and near(color, RED):
+                found.add("red")
+            elif color and near(color, BLUE):
+                found.add("blue")
+        return found
+
+    pages = render(text)
+    assert [colours(drawings) for drawings, _ in pages] == [{"red"}, {"blue"}, {"red"}]
+    for version in ("during-course", "after-course"):
+        final = render(text, version)
+        assert [colours(drawings) for drawings, _ in final] == [{"red"}], version

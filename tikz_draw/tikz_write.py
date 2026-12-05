@@ -71,8 +71,11 @@ def write_line(item: Item) -> str:
     if reveal is None:
         return command
     if reveal.macro == "visible":
-        return f"\\visible<{reveal.step}->{{{command}}}"
-    return f"\\{reveal.macro}[{reveal.step}]{{{command}}}"
+        return f"\\visible<{reveal.spec()}>{{{command}}}"
+    if reveal.macro == "deckonly":
+        return f"\\deckonly<{reveal.spec()}>[instructor]{{{command}}}"
+    # \deckrevealfinal[1-2,4] is \only<1-2,4->: its argument is the spec without the last range's "-".
+    return f"\\{reveal.macro}[{reveal.spec()[:-1]}]{{{command}}}"
 
 
 def _uses(text: str, name: str) -> bool:

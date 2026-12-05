@@ -8,6 +8,7 @@ default (c_custom_red, thick, no fill); options the editor does not set are kept
 """
 from __future__ import annotations
 
+import math
 import re
 from dataclasses import dataclass, field, replace
 from typing import Union
@@ -35,7 +36,10 @@ def width_pt(thickness: str | None) -> float:
     thickness = thickness or DEFAULT_THICKNESS
     match = LINE_WIDTH_RE.fullmatch(thickness)
     return float(match.group(1)) if match else WIDTH_PT[thickness]
-REVEAL_MACROS = ("deckrevealfinal", "deckreveal", "visible")    # what may wrap a shape; the editor writes the first
+
+
+# What may wrap a shape; the editor writes \deckrevealfinal (shown on the last step) and \deckonly (hidden there).
+REVEAL_MACROS = ("deckrevealfinal", "deckreveal", "visible", "deckonly")
 
 
 @dataclass(frozen=True)
@@ -53,18 +57,81 @@ class Style:
         object.__setattr__(self, "extra", tuple(self.extra))
 
 
+Range = tuple[int, "int | None"]     # reveal steps first..last, last None: to the slide's end
+
+
 @dataclass(frozen=True)
 class Reveal:
-    """A shape that appears at a reveal step: \\deckrevealfinal[step]{...} (or \\deckreveal, \\visible<step->)."""
+    """The reveal steps a shape shows on, as ranges in order: Reveal(2) is "from step 2 on", Reveal(((1, 2), (4, None)))
+    "steps 1-2 and from 4 on". How it is written:
 
-    step: int
+    - shown on the slide's last step: \\deckrevealfinal[1-2,4]{...} (beamer's \\only<1-2,4->, instructor version
+      only; every other version shows the shape at once). \\deckreveal and \\visible<...> are read and kept.
+    - hidden on the last step: \\deckonly<1-2>[instructor]{...}, so versions that show only the final page
+      (during-course, after-course) leave the shape out (user, 2026-12-05).
+    """
+
+    ranges: int | tuple[Range, ...]
     macro: str = "deckrevealfinal"
 
     def __post_init__(self) -> None:
-        if self.step < 1:
-            raise ValueError("a reveal step counts from 1")
+        ranges = ((self.ranges, None),) if isinstance(self.ranges, int) else tuple(tuple(r) for r in self.ranges)
+        object.__setattr__(self, "ranges", ranges)
+        if not ranges:
+            raise ValueError("a reveal needs at least one step")
+        previous = 0
+        for first, last in ranges:
+            if first < 1:
+                raise ValueError("a reveal step counts from 1")
+            if first <= previous or (last is not None and last < first):
+                raise ValueError(f"reveal ranges out of order: {ranges!r}")
+            previous = last if last is not None else math.inf
         if self.macro not in REVEAL_MACROS:
             raise ValueError(f"unknown reveal macro {self.macro!r}")
+        if self.macro in ("deckrevealfinal", "deckreveal") and ranges[-1][1] is not None:
+            raise ValueError(f"\\{self.macro} shows a shape up to the slide's end")
+
+    @property
+    def step(self) -> int:
+        """The first step the shape shows on."""
+        return self.ranges[0][0]
+
+    @property
+    def open_ended(self) -> bool:
+        """Whether the shape shows to the slide's end (so on its last step)."""
+        return self.ranges[-1][1] is None
+
+    def shows(self, step: int) -> bool:
+        return any(first <= step and (last is None or step <= last) for first, last in self.ranges)
+
+    def spec(self) -> str:
+        """The overlay specification: "1-2,4-"."""
+        return ",".join(str(a) if b == a else f"{a}-" if b is None else f"{a}-{b}" for a, b in self.ranges)
+
+    def highest(self) -> int:
+        """The highest step the ranges name."""
+        return max(b if b is not None else a for a, b in self.ranges)
+
+
+def reveal_for(steps: set[int], last: int, keep: Reveal | None = None) -> Reveal | None:
+    """The reveal of a shape shown on `steps` of a slide with `last` steps: None when that is every step. `keep`, the
+    shape's reveal so far, keeps its \\deckreveal or \\visible while the new steps can still be written with it."""
+    steps = {s for s in steps if s >= 1}
+    if not steps:
+        raise ValueError("a shape shows on at least one step")
+    if steps >= set(range(1, last + 1)) and max(steps) <= last:
+        return None
+    runs: list[list[int]] = []
+    for step in sorted(steps):
+        if runs and step == runs[-1][1] + 1:
+            runs[-1][1] = step
+        else:
+            runs.append([step, step])
+    if max(steps) >= last:
+        runs[-1][1] = None
+        macro = keep.macro if keep is not None and keep.macro in ("deckreveal", "visible") else "deckrevealfinal"
+        return Reveal(tuple((a, b) for a, b in runs), macro)
+    return Reveal(tuple((a, b) for a, b in runs), "deckonly")
 
 
 @dataclass(frozen=True)
@@ -158,4 +225,4 @@ class Drawing:
 
     def visible_at(self, step: int | None) -> list[tuple[int, Shape]]:
         """The shapes the page shows at reveal step `step` (None: every shape, the whole slide)."""
-        return [(i, s) for i, s in self.shapes if step is None or s.reveal is None or s.reveal.step <= step]
+        return [(i, s) for i, s in self.shapes if step is None or s.reveal is None or s.reveal.shows(step)]

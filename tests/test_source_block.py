@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Stefan Palan
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The block in a slide's text: inserted after the frame's opening line, found, rewritten, removed; hand edits and
-the rest of the slide untouched."""
+"""The block in a slide's text: inserted before the frame's closing line (typeset last, so it lies on top), found,
+rewritten, removed; hand edits and the rest of the slide untouched."""
 from __future__ import annotations
 
 import pytest
@@ -27,16 +27,36 @@ SLIDE = """\
 ONE = Drawing((Rect(20, 30, 60, 50),))
 
 
-def test_a_slide_without_a_block_gets_one_after_the_frame_line():
+def _block(text: str) -> str:
+    """The block's lines in `text`, from its comment line to after its last line."""
+    found = find(text)
+    return text[found.start:found.end]
+
+
+def test_a_slide_without_a_block_gets_one_before_the_frame_closes():
     assert drawing_of(SLIDE) == Drawing() and find(SLIDE) is None
     text = with_drawing(SLIDE, ONE)
     lines = text.split("\n")
-    opening = lines.index("\\begin{standardframe}{QR codes}")
-    assert lines[opening + 1] == "\t" + COMMENT
-    assert lines[opening + 4] == "\t\t\\draw (20,30) rectangle (60,50);"
-    assert lines[opening + 5] == "\t\\end{tikzpicture}}" and lines[opening + 6] == "\t\\cornerfigure[corner=se]{x}"
+    closing = lines.index("\\end{standardframe}")
+    comment = lines.index("\t" + COMMENT)
+    assert lines[comment - 1] == "\tText." and comment < closing
+    assert lines[closing - 2] == "\t\t\\draw (20,30) rectangle (60,50);"
+    assert lines[closing - 1] == "\t\\end{tikzpicture}}"
     assert drawing_of(text) == ONE
     assert without_drawing(text) == SLIDE       # removing it gives back the slide exactly
+
+
+def test_a_block_after_the_frame_line_moves_to_the_frame_end_on_its_next_edit():
+    opening = "\\begin{standardframe}{QR codes}\n"
+    old = SLIDE.replace(opening, opening + _block(with_drawing(SLIDE, ONE)))
+    assert old.split("\n")[6] == "\t" + COMMENT and drawing_of(old) == ONE
+    two = ONE.adding(Ellipse(95, 40, 15, 8))
+    moved = with_drawing(old, two)
+    assert moved.count(COMMENT) == 1 and drawing_of(moved) == two
+    assert moved.split("\n")[6] == "\t\\cornerfigure[corner=se]{x}"
+    assert moved.index(COMMENT) > moved.index("\tText.")
+    assert moved.endswith("\\end{tikzpicture}}\n\\end{standardframe}\n")
+    assert with_drawing(moved, two) == moved    # at the end it stays where it is
 
 
 def test_the_block_is_rewritten_in_place_and_the_rest_kept():
@@ -46,9 +66,15 @@ def test_the_block_is_rewritten_in_place_and_the_rest_kept():
     assert drawing.items[1] == Unknown("\\node at (5,5) {Hand};")
     changed = with_drawing(text, drawing.adding(Ellipse(95, 40, 15, 8)))
     assert changed.count(COMMENT) == 1 and "\\node at (5,5) {Hand};" in changed
-    assert changed.startswith(text[:text.index(COMMENT)]) and changed.endswith("\t\\cornerfigure[corner=se]{x}\n\tText.\n\\end{standardframe}\n")
+    assert changed.startswith(text[:text.index(COMMENT)]) and changed.endswith("\\end{tikzpicture}}\n\\end{standardframe}\n")
     moved = with_drawing(changed, drawing_of(changed).with_item(0, g.moved(ONE.items[0], 1, 1)))
     assert "\\draw (21,31) rectangle (61,51);" in moved and moved.count("\n") == changed.count("\n")
+
+
+def test_a_comment_after_the_block_still_counts_as_the_frame_end():
+    text = with_drawing(SLIDE, ONE).replace("\\end{standardframe}", "% a note\n\n\\end{standardframe}")
+    changed = with_drawing(text, ONE.adding(Ellipse(95, 40, 15, 8)))
+    assert changed.index(COMMENT) == text.index(COMMENT) and "% a note\n\n\\end{standardframe}" in changed
 
 
 def test_an_empty_drawing_removes_the_block():
@@ -60,14 +86,14 @@ def test_an_empty_drawing_removes_the_block():
 def test_the_frame_line_with_options_a_long_title_and_its_indentation():
     slide = "\\begin{figureframe}[t]{A title\n  over two lines}\n    \\includegraphics{x}\n\\end{figureframe}\n"
     position, indent = insert_point(slide)
-    assert slide[:position].endswith("over two lines}\n") and indent == "    "
+    assert slide[position:] == "\\end{figureframe}\n" and indent == "    "
     text = with_drawing(slide, ONE)
-    assert text.split("\n")[2] == "    " + COMMENT
+    assert text.split("\n")[3] == "    " + COMMENT
     commented = "% \\begin{standardframe}{Old}\n\\begin{sectionframe}{New}\n\\end{sectionframe}"
     position, indent = insert_point(commented)
-    assert commented[:position].endswith("\\begin{sectionframe}{New}\n") and indent == "\t"
+    assert commented[position:] == "\\end{sectionframe}" and indent == "\t"
     at_the_end = with_drawing("\\begin{standardframe}{T}", ONE)
-    assert at_the_end.startswith("\\begin{standardframe}{T}\n\t" + COMMENT)
+    assert at_the_end.startswith("\\begin{standardframe}{T}\n\t" + COMMENT) and at_the_end.endswith("}}\n")
 
 
 def test_a_slide_without_a_frame_or_with_a_broken_block_is_refused():

@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Stefan Palan
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The drawing's block in a slide's text: find it, read it, put a drawing in (inserting the block after the line that
-opens the frame when the slide has none), take it out. Pure Python, no Qt; texts have "\\n" line ends
+"""The drawing's block in a slide's text: find it, read it, put a drawing in (inserting the block before the line that
+closes the frame when the slide has none, so it is typeset last and lies on top), take it out. Pure Python, no Qt; texts have "\\n" line ends
 (Host.slide_text gives them so).
 
 The block is found by its comment line ("% TikZ drawing ..."). From there it runs to the end of the line with the
@@ -100,39 +100,76 @@ def _skip_arguments(text: str, position: int) -> int:
         position = i + 1
 
 
-def insert_point(text: str) -> tuple[int, str]:
-    """Where a new block goes: (the offset after the frame's opening line, its arguments included) and the frame's
-    content indentation (its next non-empty line's, else the opening line's plus a tab). A commented-out frame line
-    does not count. BlockError without a frame."""
+
+
+def _frame(text: str) -> tuple[re.Match, int] | None:
+    """The first frame's \\begin match and the offset after its opening line (its arguments included); None
+    without one. A commented-out frame line does not count."""
     for match in FRAME_RE.finditer(text):
-        after = _line_end(text, _skip_arguments(text, match.end()) - 1)
-        indent = match.group(1) + "\t"
-        for line in text[after:].split("\n"):
-            if line.strip() and not line.lstrip().startswith("\\end{"):
-                indent = line[:len(line) - len(line.lstrip())]
-                break
-        return after, indent
-    raise BlockError(NO_FRAME)
+        return match, _line_end(text, _skip_arguments(text, match.end()) - 1)
+    return None
+
+
+def _content_indent(text: str, match: re.Match, after: int) -> str:
+    """The frame's content indentation: its first non-empty content line's, else the opening line's plus a tab."""
+    for line in text[after:].split("\n"):
+        if line.strip() and not line.lstrip().startswith("\\end{"):
+            return line[:len(line) - len(line.lstrip())]
+    return match.group(1) + "\t"
+
+
+def insert_point(text: str) -> tuple[int, str]:
+    """Where a new block goes: the start of the line that closes the frame (\\end{...frame}), so the drawing is
+    typeset last and lies on top of everything else on the slide; the text's end when that line is missing. Also
+    the frame's content indentation. BlockError without a frame."""
+    found = _frame(text)
+    if found is None:
+        raise BlockError(NO_FRAME)
+    match, after = found
+    end = re.compile(r"^[ \t]*\\end\{" + re.escape(match.group(2)) + r"\}", re.MULTILINE).search(text, after)
+    return (end.start() if end is not None else len(text)), _content_indent(text, match, after)
+
+
+def _at_frame_end(text: str, found: Found) -> bool:
+    """Whether only blank lines and comments lie between the block and the line that closes its frame (or the
+    text's end)."""
+    for line in text[found.end:].split("\n"):
+        stripped = line.strip()
+        if not stripped or stripped.startswith("%"):
+            continue
+        return stripped.startswith("\\end{")
+    return True
+
+
+def _insert(text: str, position: int, block_text: str) -> str:
+    prefix = "" if position == 0 or text[position - 1] == "\n" else "\n"
+    return text[:position] + prefix + block_text + text[position:]
 
 
 def with_drawing(text: str, drawing: Drawing) -> str:
     """`text` with `drawing` as the slide's drawing: its block rewritten (opening and closing as they were), inserted
-    after the frame's opening line when there is none, removed when the drawing is empty. BlockError as find() and
-    insert_point()."""
+    before the line that closes the frame when there is none, removed when the drawing is empty. A block elsewhere in
+    the frame (earlier builds wrote it after the frame's opening line, where the slide's content covered it)
+    moves to the frame's end. BlockError as find() and insert_point()."""
     found = find(text)
     empty = not drawing.items
     if found is not None:
         if empty:
             return text[:found.start] + text[found.end:]
         block_text = write_block(found.block, drawing)
-        if not block_text.endswith("\n") and found.end <= len(text) and text[found.end - 1:found.end] == "\n":
+        if not block_text.endswith("\n"):
             block_text += "\n"
-        return text[:found.start] + block_text + text[found.end:]
+        if _at_frame_end(text, found):
+            if not text[:found.end].endswith("\n"):
+                block_text = block_text[:-1]
+            return text[:found.start] + block_text + text[found.end:]
+        text = text[:found.start] + text[found.end:]
+        position, _ = insert_point(text)
+        return _insert(text, position, block_text)
     if empty:
         return text
     position, indent = insert_point(text)
-    prefix = "" if position == 0 or text[position - 1] == "\n" else "\n"
-    return text[:position] + prefix + new_block(drawing, indent) + "\n" + text[position:]
+    return _insert(text, position, new_block(drawing, indent) + "\n")
 
 
 def without_drawing(text: str) -> str:

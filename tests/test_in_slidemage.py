@@ -111,4 +111,5 @@ def test_a_rectangle_drawn_over_the_preview_lands_in_the_slide(pane, monkeypatch
     QTest.mouseRelease(overlay, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, at(60, 50))
     text = path.read_text(encoding="utf-8")
     assert "\t\t\\draw (20,30) rectangle (60,50);" in text
-    assert text.startswith("\\setSlideVersion{1-0-0+}\n\\begin{standardframe}{T}\n\t% TikZ drawing")
+    assert text.startswith("\\setSlideVersion{1-0-0+}\n\\begin{standardframe}{T}\n\tText.\n\t% TikZ drawing")
+    assert text.endswith("\\end{tikzpicture}}\n\\end{standardframe}\n")     # last in the frame: on top
