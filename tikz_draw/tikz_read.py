@@ -33,7 +33,7 @@ SPEC_PART_RE = re.compile(r"\s*(\d+)\s*(?:(-)\s*(\d+)?)?\s*\Z")
 DEFINECOLOR_RE = re.compile(r"\\definecolor\s*\{([^}]+)\}\s*\{HTML\}\s*\{([0-9A-Fa-f]{6})\}\s*\Z")
 COLOR_RE = re.compile(r"[A-Za-z][\w-]*(?:!\d+(?:![A-Za-z][\w-]*)?)*\Z")
 # An arrow option: "->", "<->", "-{Stealth}", "{Latex}-{Latex}", "-Kite" (sides "<", ">", a tip name or one in braces).
-TIP_OPTION_RE = re.compile(r"(<|\{[^{}]*\}|[A-Z]\w*)?-(>|\{[^{}]*\}|[A-Z]\w*)?\Z")
+TIP_OPTION_RE = re.compile(r"(<|>|\{[^{}]*\}|[A-Z]\w*)?-(<|>|\{[^{}]*\}|[A-Z]\w*)?\Z")
 NOT_COLORS = {"dashed", "dotted", "solid", "double", "transform", "draw", "fill", "ultra", "very", "rounded",
               "sharp", "smooth", "overlay", "help", "lines"}
 
@@ -89,38 +89,36 @@ def _draw_parts(command: str) -> tuple[list[str], str] | None:
     return opts, rest.strip()
 
 
-def _tip_name(side: str) -> str:
-    name = side.strip("{} ")
-    return "to" if name in (">", "To") else name
+def _side(text: str | None, arrow: str) -> str:
+    """The tip one side of an arrow option names: "none" for nothing, "to" for `arrow` ("<" at the start, ">" at the
+    end) or "To", else the arrows.meta name; "?" for one the editor cannot show (unknown, with options)."""
+    if text is None:
+        return "none"
+    if text == arrow:
+        return "to"
+    if text in "<>":
+        return "?"
+    name = text.strip("{} ")
+    name = "to" if name == "To" else name
+    return name if name in TIPS and name != "none" else "?"
 
 
-def read_tip(option: str) -> tuple[str, bool] | None:
-    """(tip, both) of an arrow option the editor writes or reads ("->", "{Latex}-{Latex}"); None for any other
-    option, ("?", False) for an arrow option it cannot show (a tip at the start only, two different tips, an unknown
-    tip or one with options)."""
+def read_tip(option: str) -> tuple[str, str] | None:
+    """(start tip, end tip) of an arrow option the editor writes or reads ("->", "<-", "{Latex}-{Kite}"); None for
+    any other option; a "?" side for a tip it cannot show (unknown, or one with options)."""
     match = TIP_OPTION_RE.match(option)
     if match is None:
         return None
-    start, end = match.group(1), match.group(2)
-    if end is None:
-        return ("?", False)
-    tip = _tip_name(end)
-    if tip not in TIPS or tip == "none":
-        return ("?", False)
-    if start is None:
-        return (tip, False)
-    if start == "<" and tip == "to" or start != "<" and _tip_name(start) == tip:
-        return (tip, True)
-    return ("?", False)
+    return _side(match.group(1), "<"), _side(match.group(2), ">")
 
 
-def _style(opts: list[str], arrow: bool) -> tuple[Style, tuple[str, bool]] | None:
-    """The Style of the options and the arrow tip (tip, both), ("none", False) without one; None when they do not fit
-    the kind (only a line may have a tip, at most one tip option, one the editor can show)."""
+def _style(opts: list[str], arrow: bool) -> tuple[Style, tuple[str, str]] | None:
+    """The Style of the options and the line's tips (start, end), ("none", "none") without any; None when they do not
+    fit the kind (only a line may have tips, at most one tip option, tips the editor can show)."""
     color = thickness = None
     extra = []
     tips = [found for opt in opts if (found := read_tip(opt)) is not None]
-    if len(tips) > 1 or (tips and (not arrow or tips[0][0] == "?")):
+    if len(tips) > 1 or (tips and (not arrow or "?" in tips[0])):
         return None
     for opt in opts:
         if read_tip(opt) is not None:
@@ -133,7 +131,7 @@ def _style(opts: list[str], arrow: bool) -> tuple[Style, tuple[str, bool]] | Non
             color = opt
         else:
             extra.append(opt)
-    return Style(color, thickness, tuple(extra)), (tips[0] if tips else ("none", False))
+    return Style(color, thickness, tuple(extra)), (tips[0] if tips else ("none", "none"))
 
 
 def _shape(command: str, reveal: Reveal | None, line: str) -> Item | None:
@@ -145,9 +143,9 @@ def _shape(command: str, reveal: Reveal | None, line: str) -> Item | None:
         found = _style(opts, arrow=True)
         if found is None:
             return None
-        style, (tip, both) = found
+        style, (start, end) = found
         (x1, y1), (x2, y2) = _point(match.groups(), 0), _point(match.groups(), 4)
-        return Arrow(x1, y1, x2, y2, style, reveal, line, tip=tip, both=both)
+        return Arrow(x1, y1, x2, y2, style, reveal, line, start=start, end=end)
     found = _style(opts, arrow=False)
     if found is None:
         return None

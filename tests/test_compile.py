@@ -56,7 +56,7 @@ def near(color, expected):
 def test_the_shapes_land_where_their_millimetres_say_and_the_slide_text_does_not_move(render):
     drawing = Drawing((Rect(20, 30, 60, 50),
                        Ellipse(95, 40, 15, 8, Style(thickness="very thick")),
-                       Arrow(60, 40, 80, 40, Style(color="black"), Reveal(2), tip="to"),
+                       Arrow(60, 40, 80, 40, Style(color="black"), Reveal(2), end="to"),
                        Rect(120, 60, 150, 80, Style(color="tdraw-3366CC"))), colors=(("tdraw-3366CC", "3366CC"),))
     pages = render(with_drawing(SLIDE, drawing))
     assert len(pages) == 2                                 # the arrow is revealed on step 2
@@ -124,8 +124,9 @@ def test_every_tip_compiles_and_the_overlay_draws_it_where_tikz_does(tmp_path_fa
     path = ctx.slides_dir / "zz2-EN-Tips-current.tex"
     tips = [tip for tip in TIPS if tip != "none"]
     rows = {tip: 15.0 + 12 * k for k, tip in enumerate(tips)}
-    drawing = Drawing(tuple(Arrow(20, y, 120, y, Style(thickness="line width=5pt"), tip=tip, both=True)
-                            for tip, y in rows.items()))
+    drawing = Drawing(tuple(Arrow(20, y, 120, y, Style(thickness="line width=5pt"), start=tip, end=tip)
+                            for tip, y in rows.items())
+                      + (Arrow(20, 85, 120, 85, start="to", end="Kite"), Arrow(20, 88, 120, 88, start="Latex")))
     text = with_drawing(SLIDE, drawing)
     path.write_text(text, encoding="utf-8")
     log = []

@@ -34,13 +34,17 @@ def fmt(value: float) -> str:
 
 
 def tip_option(arrow: Arrow) -> str | None:
-    """The arrow's tip option: "->" / "<->" for TikZ's default tip, "-{Stealth}" / "{Stealth}-{Stealth}" for an
-    arrows.meta tip, None for a plain line."""
-    if arrow.tip == "none":
+    """The line's tip option, its start's tip left of the "-", its end's right: "->", "<-", "<->" with only TikZ's
+    default tip, else arrows.meta names ("-{Stealth}", "{Latex}-{Kite}", "{To}-{Stealth}"); None without tips."""
+    start, end = arrow.start, arrow.end
+    if start == end == "none":
         return None
-    if arrow.tip == "to":
-        return "<->" if arrow.both else "->"
-    return f"{{{arrow.tip}}}-{{{arrow.tip}}}" if arrow.both else f"-{{{arrow.tip}}}"
+    if start in ("none", "to") and end in ("none", "to"):
+        return ("<" if start == "to" else "") + "-" + (">" if end == "to" else "")
+
+    def side(tip: str) -> str:
+        return "" if tip == "none" else "{To}" if tip == "to" else f"{{{tip}}}"
+    return f"{side(start)}-{side(end)}"
 
 
 def options(item: Item) -> list[str]:

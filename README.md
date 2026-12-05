@@ -1,25 +1,31 @@
 # TikZ drawing
 
-Draw on the slide preview in [SlideMage](https://slidemage.org/): rectangles, ellipses and arrows, placed with the
+Draw on the slide preview in [SlideMage](https://slidemage.org/): rectangles, ellipses, lines and arrows, placed with the
 mouse, moved and resized with handles. The plugin writes the drawing into the slide as one block of plain TikZ, in
 millimetres from the page's top-left corner, which you can edit by hand; the next time you draw, your edits are kept.
 
-- **Draw** with the button above the preview: pick Rectangle (R), Ellipse (E) or Arrow (A) and drag, or click for a
-  default size. Positions snap to 0.5 mm; hold Shift for a square, a circle or a straight arrow, Alt to place freely.
+- **Draw** with the button above the preview: pick Rectangle (R), Ellipse (E) or Line (L) and drag, or click for a
+  default size. Positions snap to 0.5 mm; hold Shift for a square, a circle or a straight line, Alt to place freely.
 - **Change** a shape with Select (V): drag it to move it, drag a handle to resize it, nudge it 1 mm with the arrow keys
   (5 mm with Shift), remove it with Delete.
+- **Copy, cut and paste** the selected shape with Ctrl+C, Ctrl+X and Ctrl+V or the right-click menu. The clipboard gets
+  the shape's TikZ line (with the colour definition of a custom colour), so it also pastes into the Source view, and
+  TikZ lines copied from there paste as shapes. Pasted on the same slide, a copy lands 5 mm right of and below the
+  original and keeps its reveal steps; on another slide it lands in the same place and shows on every step.
 - **Style:** SlideMage's marker red and `thick` (0.8 pt) by default, no fill. Pick another colour (red, black, any of
   the deck's theme colours, or a custom colour) and another thickness (shown as lines of that width, or any number of
   points under Other…) per shape; the menus tick the current choice, and new shapes take the last style you picked.
   Theme colours show as the deck's theme sets them (with SlideMage 1.2.2 or later; before that, SlideMage's defaults).
-- **Arrow tips:** Stealth (the default), TikZ's own `->`, Latex, Triangle, Kite, or none (a plain line), at the end or
-  at both ends. They grow with the line's thickness as TikZ draws them, and the preview's outline of a new arrow shows
-  the same tip at the same size.
+- **Arrow tips:** a new line has none; the tip button (shown for lines only) gives each end its own: Stealth, TikZ's
+  own `->`, Latex, Triangle, Kite, or none, drawn large in the menu so their shapes can be told apart. New lines take
+  the last tips you picked. Tips grow with the line's thickness as TikZ draws them, and the preview's outline of a
+  new line shows the same tips at the same size.
 - **Drawing order:** later shapes lie on top of earlier ones. Move the selected shape with the order button: Bring
   forward (PgUp) or Send backward (PgDn) one step at a time, Bring to front (Shift+PgUp) or Send to back
   (Shift+PgDn).
-- **Reveal steps:** the selected shape has a row of step buttons, one per reveal step of the slide (the step on show
-  underlined): press a step to show the shape there, release it to hide it; **+** shows it only from a new step on.
+- **Reveal steps:** the selected shape has a row of step buttons, one per reveal step of the slide: a step it shows on
+  is filled, a step it is hidden on an empty dashed box with its number struck through, and the step on show has a
+  bold border. Click a step to show or hide the shape there; **+** shows it only from a new step on.
   Shapes hidden on the step on show are drawn faint. A shape shown on the slide's last step is written with
   `\deckrevealfinal` (the instructor deck builds it step by step, the other versions show it at once); a shape hidden
   on the last step with `\deckonly<...>[instructor]`, so the versions that show only the final page leave it out.
@@ -74,8 +80,8 @@ PYTHONPATH=<SlideMage>/src:. QT_QPA_PLATFORM=offscreen python -m pytest -q
 ```
 
 - `test_geometry.py`, `test_write_read.py`, `test_source_block.py`: the pure parts.
-- `test_overlay.py`, `test_tips_layers.py`: the overlay with a stand-in host and synthetic mouse and key events; the
-  tips and the drawing order.
+- `test_overlay.py`, `test_tips_layers.py`, `test_steps_clipboard.py`: the overlay with a stand-in host and synthetic
+  mouse and key events; the tips and the drawing order; the step buttons and copy, cut and paste.
 - `test_smoke.py`, `test_in_slidemage.py`: SlideMage's own loader, a real Preview pane and the real host; a drag
   lands in the slide file.
 - `test_compile.py`: the block through real LuaLaTeX, by SlideMage's own preview render (skipped without latexmk

@@ -43,8 +43,8 @@ class Host:
         self.text, self.messages, self.edits = text, [], 0
 
     def theme(self):
-        return SimpleNamespace(surface="#ffffff", line="#cccccc", text="#1e1e1e", text_2="#555555", selection="#0078d7",
-                               radius_md=6, space_2xs=2, space_xs=4, font_small=12)
+        return SimpleNamespace(surface="#ffffff", line="#cccccc", text="#1e1e1e", text_2="#555555", text_3="#888888", selection="#0078d7",
+                               radius_sm=4, radius_md=6, space_2xs=2, space_xs=4, font_small=12)
 
     def IconButton(self, icon, tip, faint=False):
         return Button(icon, tip)
@@ -153,10 +153,10 @@ def test_select_move_resize_nudge_restyle_and_delete(overlay):
 def test_new_shapes_take_the_last_style_and_keys_pick_tools(overlay):
     widget, host = overlay
     widget.set_thickness("thin")
-    QTest.keyClick(widget, Qt.Key.Key_A)
-    assert widget.tool == "arrow"
+    QTest.keyClick(widget, Qt.Key.Key_L)
+    assert widget.tool == "line"
     drag(widget, px(10, 10), px(30, 10))
-    assert "\\draw[-{Stealth}, thin] (10,10) -- (30,10);" in host.text
+    assert "\\draw[thin] (10,10) -- (30,10);" in host.text
 
 
 def test_a_page_that_cannot_be_drawn_on_takes_no_input(qapp):

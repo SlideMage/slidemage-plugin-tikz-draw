@@ -9,23 +9,28 @@ its own colour with its arrow tips as TikZ draws them (tips.py), until the next 
 asks SlideMage to render the slide again (PreviewToolContext.render, SlideMage 1.3; older versions render when the
 user has rendering after each save on). Shapes hidden on the reveal step the page shows are faint. The selected
 shape gets its handles.
+
+Ctrl+C, Ctrl+X and Ctrl+V copy, cut and paste the selected shape as its TikZ line (with the \\definecolor of a custom
+colour), so it can also be pasted into the Source view or another slide.
 """
 from __future__ import annotations
 
 import math
 from dataclasses import replace
 
-from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPainterPathStroker, QPen, QPixmap, QTransform
-from PySide6.QtWidgets import (QColorDialog, QFrame, QHBoxLayout, QInputDialog, QLabel, QMenu, QToolButton, QVBoxLayout,
-                               QWidget)
+from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt
+from PySide6.QtGui import (QColor, QGuiApplication, QIcon, QKeySequence, QPainter, QPainterPath, QPainterPathStroker,
+                           QPen, QPixmap, QTransform)
+from PySide6.QtWidgets import (QColorDialog, QFrame, QGridLayout, QHBoxLayout, QInputDialog, QLabel, QMenu, QToolButton,
+                               QVBoxLayout, QWidget, QWidgetAction)
 
 from . import geometry as g
-from .model import (DEFAULT_COLOR, DEFAULT_THICKNESS, DEFAULT_TIP, MENU_THICKNESSES, TIP_LABELS, TIPS, Arrow, Drawing,
+from .model import (DEFAULT_COLOR, DEFAULT_THICKNESS, MENU_THICKNESSES, TIP_LABELS, TIPS, Arrow, Drawing,
                     Ellipse, Rect, Style, line_width, reveal_for, width_pt)
 from .tips import tip_shape
 from .source_block import BlockError, drawing_of, with_drawing
-from .tikz_write import with_custom_color
+from .tikz_read import DEFINECOLOR_RE, read_line
+from .tikz_write import CUSTOM_PREFIX, write_line, with_custom_color
 
 # The colour menu: the marker red and black first, then the deck's theme colours by their LaTeX names. The deck's own
 # values come from the page (PreviewPage.colors, SlideMage 1.2.2); these are SlideMage_setup.tex's, for SlideMage 1.2.1
@@ -43,8 +48,11 @@ DEFAULT_COLORS = {
 NOT_OFFERED = {"c_canvas", "c_card", "c_primary_white", "c_text_on_accent"}
 TOOLS = (("select", "near_me", "Select (V)", Qt.Key.Key_V), ("rect", "crop_square", "Rectangle (R)", Qt.Key.Key_R),
          ("ellipse", "radio_button_unchecked", "Ellipse (E)", Qt.Key.Key_E),
-         ("arrow", "arrow_right_alt", "Arrow (A)", Qt.Key.Key_A))
-KINDS = {"rect": Rect, "ellipse": Ellipse, "arrow": Arrow}
+         ("line", "horizontal_rule", "Line (L); arrow tips from the tip menu", Qt.Key.Key_L))
+KINDS = {"rect": Rect, "ellipse": Ellipse, "line": Arrow}
+NO_TIPS = ("none", "none")      # a new line's tips (start, end)
+PASTE_OFFSET_MM = 5.0           # a shape pasted where its copy already lies moves this far right and down
+TIP_ICON_PX = 40                # the tip menu's icons, square, so a tip's shape shows
 HIT_PX = 6          # how near the pointer must be to an outline or a handle, in pixels
 HANDLE_PX = 7       # a handle's side
 CLICK_MM = 1.0      # a drag shorter than this is a click: a shape of the default size
@@ -88,20 +96,83 @@ def paint_color(name: str | None, drawing: Drawing, fallback: str, page=None) ->
 
 
 def new_shape(kind: type, x1: float, y1: float, x2: float, y2: float, style: Style,
-              tip: tuple[str, bool] = (DEFAULT_TIP, False)):
-    """The shape a drag from (x1, y1) to (x2, y2) makes (mm); an arrow gets `tip` (tip, both ends)."""
+              tips: tuple[str, str] = NO_TIPS):
+    """The shape a drag from (x1, y1) to (x2, y2) makes (mm); a line gets `tips` (start, end)."""
     if kind is Ellipse:
         return Ellipse((x1 + x2) / 2, (y1 + y2) / 2, abs(x2 - x1) / 2, abs(y2 - y1) / 2, style)
     if kind is Arrow:
-        return Arrow(x1, y1, x2, y2, style, tip=tip[0], both=tip[1])
+        return Arrow(x1, y1, x2, y2, style, start=tips[0], end=tips[1])
     return Rect(*Rect(x1, y1, x2, y2).box, style)
 
 
-def default_shape(kind: type, x: float, y: float, style: Style, tip: tuple[str, bool] = (DEFAULT_TIP, False)):
-    """The shape a click at (x, y) makes: 30 x 15 mm from there, an arrow 20 mm long to the right."""
+def default_shape(kind: type, x: float, y: float, style: Style, tips: tuple[str, str] = NO_TIPS):
+    """The shape a click at (x, y) makes: 30 x 15 mm from there, a line 20 mm long to the right."""
     if kind is Arrow:
-        return new_shape(Arrow, x, y, x + ARROW_LENGTH, y, style, tip)
+        return new_shape(Arrow, x, y, x + ARROW_LENGTH, y, style, tips)
     return new_shape(kind, x, y, x + DEFAULT_SIZE[0], y + DEFAULT_SIZE[1], style)
+
+
+def clipboard_text(shape, drawing: Drawing) -> str:
+    """A shape as the clipboard gets it: the \\definecolor of its custom colour, then its line as the block writes it."""
+    line = write_line(shape)
+    colors = [f"\\definecolor{{{name}}}{{HTML}}{{{rgb}}}" for name, rgb in drawing.colors
+              if name == shape.style.color]
+    return "\n".join(colors + [line])
+
+
+def read_clipboard(text: str) -> tuple[list, list[tuple[str, str]]]:
+    """The shapes and custom colours (name, RRGGBB) in clipboard text; the other lines are left out."""
+    shapes, colors = [], []
+    for line in text.splitlines():
+        line = line.strip()
+        match = DEFINECOLOR_RE.match(line)
+        if match:
+            colors.append((match.group(1), match.group(2).upper()))
+        elif line:
+            item = read_line(line)
+            if isinstance(item, (Rect, Ellipse, Arrow)):
+                shapes.append(item)
+    return shapes, colors
+
+
+def pasted(drawing: Drawing, shapes: list, colors: list[tuple[str, str]], keep_reveal: bool) -> Drawing:
+    """`drawing` with `shapes` added on top, moved right and down while a copy lies in the same place, and the custom
+    colours they use defined. `keep_reveal`: keep their reveal steps (pasted on the slide they were copied from)."""
+    for name, rgb in colors:
+        if any(shape.style.color == name for shape in shapes) and name not in dict(drawing.colors):
+            if name.startswith(CUSTOM_PREFIX) and name[len(CUSTOM_PREFIX):] == rgb:
+                drawing = with_custom_color(drawing, rgb)[0]
+            else:
+                drawing = replace(drawing, colors=drawing.colors + ((name, rgb),))
+
+    def bare(shape):
+        return replace(shape, reveal=None, line=None)
+    taken = {bare(shape) for _, shape in drawing.shapes}
+    for shape in shapes:
+        shape = replace(shape, line=None, reveal=shape.reveal if keep_reveal else None)
+        for _ in range(50):
+            if bare(shape) not in taken:
+                break
+            shape = g.moved(shape, PASTE_OFFSET_MM, PASTE_OFFSET_MM)
+        taken.add(bare(shape))
+        drawing = drawing.adding(shape)
+    return drawing
+
+
+def step_button_style(theme, shown: bool, on_show: bool) -> str:
+    """A step button's look: filled in the selection colour on a step the shape shows on, an empty dashed box with
+    struck-through faint text on a step it is hidden on; the step the page shows has a thicker border."""
+    accent = getattr(theme, "selection", "#0078d7")
+    border = 2 if on_show else 1
+    if shown:
+        look = (f"background: {accent}; color: {getattr(theme, 'on_solid', '#ffffff')};"
+                f" border: {border}px solid {theme.text if on_show else accent};")
+    else:
+        look = (f"background: transparent; color: {theme.text_3}; text-decoration: line-through;"
+                f" border: {border}px dashed {theme.text if on_show else theme.line};")
+    weight = "bold" if on_show else "normal"
+    return (f"QToolButton {{ {look} border-radius: {theme.radius_sm}px; min-width: 18px; padding: 1px 4px;"
+            f" font-weight: {weight}; }}")
 
 
 def _tip_path(tip_commands, at: QPointF, ux: float, uy: float, scale: float) -> QPainterPath:
@@ -120,17 +191,16 @@ def _tip_path(tip_commands, at: QPointF, ux: float, uy: float, scale: float) -> 
     return transform.map(path)
 
 
-def paint_arrow(painter: QPainter, start: QPointF, end: QPointF, scale: float, width_pt: float, tip: str, both: bool,
-                color: QColor, pen_style: Qt.PenStyle = Qt.PenStyle.SolidLine) -> None:
-    """An arrow as TikZ draws it: the line `width_pt` points wide (at least 1 px), flat ends, stopping under its
-    tips, and the tips at their TikZ size. `scale`: pixels per point. Line and tips are one outline, filled once, so
-    a see-through colour is even where they meet."""
+def paint_arrow(painter: QPainter, start: QPointF, end: QPointF, scale: float, width_pt: float, start_tip: str,
+                end_tip: str, color: QColor, pen_style: Qt.PenStyle = Qt.PenStyle.SolidLine) -> None:
+    """A line as TikZ draws it: `width_pt` points wide (at least 1 px), flat ends, stopping under its tips, and the
+    tips (start_tip at `start`, end_tip at `end`) at their TikZ size. `scale`: pixels per point. Line and tips are
+    one outline, filled once, so a see-through colour is even where they meet."""
     dx, dy = end.x() - start.x(), end.y() - start.y()
     length = math.hypot(dx, dy)
-    shape = tip_shape(tip, width_pt)
+    shapes = (tip_shape(start_tip, width_pt), tip_shape(end_tip, width_pt))
     ux, uy = (dx / length, dy / length) if length else (1.0, 0.0)
-    cut_end = -shape.line_end * scale if shape is not None else 0.0
-    cut_start = cut_end if shape is not None and both else 0.0
+    cut_start, cut_end = (-shape.line_end * scale if shape is not None else 0.0 for shape in shapes)
     outline = QPainterPath()
     if length > cut_start + cut_end:
         line = QPainterPath(QPointF(start.x() + ux * cut_start, start.y() + uy * cut_start))
@@ -141,9 +211,10 @@ def paint_arrow(painter: QPainter, start: QPointF, end: QPointF, scale: float, w
         if pen_style != Qt.PenStyle.SolidLine:
             stroker.setDashPattern(pen_style)
         outline = stroker.createStroke(line)
-    if shape is not None and length:
-        ends = [(end, ux, uy)] + ([(start, -ux, -uy)] if both else [])
-        for at, vx, vy in ends:
+    if length:
+        for shape, at, vx, vy in ((shapes[0], start, -ux, -uy), (shapes[1], end, ux, uy)):
+            if shape is None:
+                continue
             path = _tip_path(shape.path, at, vx, vy, scale)
             if not shape.filled:
                 stroker = QPainterPathStroker()
@@ -159,6 +230,8 @@ def paint_arrow(painter: QPainter, start: QPointF, end: QPointF, scale: float, w
 class DrawOverlay(QWidget):
     """The widget build(context) returns. `host` is the plugin's Host."""
 
+    copied: tuple[str, object] | None = None     # (clipboard text, slide) of the last copy, for pasting in place
+
     def __init__(self, host, context) -> None:
         super().__init__()
         self.host, self.context = host, context
@@ -173,7 +246,7 @@ class DrawOverlay(QWidget):
         self.drag: tuple | None = None          # (what, ...) while the mouse button is down
         self.preview = None                     # (index or None, shape) while dragging
         self.style = Style()                    # the colour and thickness new shapes get
-        self.tip: tuple[str, bool] = (DEFAULT_TIP, False)     # the tip new arrows get, and whether at both ends
+        self.tips: tuple[str, str] = NO_TIPS      # the tips (start, end) new lines get
         self._build_palette()
         self._stop = context.on_page_changed(self._page_changed)
         self._page_changed(context.page())
@@ -201,7 +274,7 @@ class DrawOverlay(QWidget):
         self.color_button.clicked.connect(self._color_menu)
         self.width_button = self.host.IconButton("line_weight", "Thickness")
         self.width_button.clicked.connect(self._width_menu)
-        self.tip_button = self.host.IconButton("arrow_right_alt", "Arrow tip")
+        self.tip_button = self.host.IconButton("arrow_right_alt", "Arrow tips")
         self.tip_button.clicked.connect(self._tip_menu)
         self.layer_button = self.host.IconButton("flip_to_front", "Drawing order (PgUp, PgDn)")
         self.layer_button.clicked.connect(self._layer_menu)
@@ -239,6 +312,9 @@ class DrawOverlay(QWidget):
         selected = self.selected_shape()
         for widget in (self.color_button, self.width_button, self.tip_button):
             widget.setEnabled(editable)
+        # Only a line takes tips: no tip button while a rectangle or an ellipse is selected or about to be drawn.
+        self.tip_button.setVisible(isinstance(selected, Arrow)
+                                   or selected is None and self.tool in ("select", "line"))
         self.delete_button.setEnabled(editable and selected is not None)
         self.layer_button.setEnabled(editable and selected is not None and len(self.drawing.shapes) > 1)
         self._sync_steps(selected if editable else None)
@@ -320,35 +396,60 @@ class DrawOverlay(QWidget):
     def _width_menu(self) -> None:
         self.width_menu().exec(self.width_button.mapToGlobal(self.width_button.rect().bottomLeft()))
 
-    def current_tip(self) -> tuple[str, bool]:
-        """The tip the tip menu ticks: the selected arrow's, else the one new arrows get."""
+    def current_tips(self) -> tuple[str, str]:
+        """The tips (start, end) the tip menu ticks: the selected line's, else the ones new lines get."""
         shape = self.selected_shape()
-        return (shape.tip, shape.both) if isinstance(shape, Arrow) else self.tip
+        return (shape.start, shape.end) if isinstance(shape, Arrow) else self.tips
 
-    def _tip_icon(self, tip: str, both: bool = False) -> QIcon:
-        """A short arrow with the tip `tip` as TikZ draws it, in the text colour."""
-        pixmap = QPixmap(48, 16)
-        pixmap.fill(Qt.GlobalColor.transparent)
-        painter = QPainter(pixmap)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        color = QColor(self.host.theme().text)
-        paint_arrow(painter, QPointF(4, 8), QPointF(44, 8), 1.0, 2.0, tip, both, color)
-        painter.end()
-        return QIcon(pixmap)
+    def _tip_icon(self, tip: str, at_start: bool) -> QIcon:
+        """The tip `tip` as TikZ draws it on a short stub of line, large enough to tell the tips apart, pointing left
+        for a start tip and right for an end tip, in the text colour."""
+        size = TIP_ICON_PX
+        icon = QIcon()
+        for ratio in (1, 2):
+            pixmap = QPixmap(size * ratio, size * ratio)
+            pixmap.setDevicePixelRatio(ratio)
+            pixmap.fill(Qt.GlobalColor.transparent)
+            painter = QPainter(pixmap)
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+            color = QColor(self.host.theme().text)
+            tips = (tip, "none") if at_start else ("none", tip)
+            paint_arrow(painter, QPointF(3, size / 2), QPointF(size - 3, size / 2), 2.6, 1.0, *tips, color)
+            painter.end()
+            icon.addPixmap(pixmap)
+        return icon
 
     def tip_menu(self) -> QMenu:
-        """The arrow tip menu: each tip, drawn, the current one ticked, and whether it sits at both ends."""
+        """The tip menu: a row for the line's start and one for its end, each with every tip drawn large enough to see
+        its shape (its name in the tooltip), the current ones pressed. `menu.choices`: {("start" | "end", tip): button}."""
+        theme = self.host.theme()
+        accent = getattr(theme, "selection", "#0078d7")
         menu = QMenu(self)
-        current, both = self.current_tip()
-        for tip in TIPS:
-            action = menu.addAction(self._tip_icon(tip), TIP_LABELS[tip], lambda tip=tip: self.set_tip(tip))
-            action.setCheckable(True)
-            action.setChecked(tip == current)
-        menu.addSeparator()
-        action = menu.addAction("Tips at both ends", lambda: self.set_tip(both=not both))
-        action.setCheckable(True)
-        action.setChecked(both)
-        action.setEnabled(current != "none")
+        panel = QWidget(menu)
+        grid = QGridLayout(panel)
+        grid.setContentsMargins(theme.space_xs * 2, theme.space_xs, theme.space_xs * 2, theme.space_xs)
+        grid.setHorizontalSpacing(theme.space_2xs)
+        panel.setStyleSheet(f"QToolButton {{ border: 1px solid transparent; border-radius: {theme.radius_sm}px;"
+                            f" padding: 2px; }} QToolButton:hover {{ background: {getattr(theme, 'hover', theme.line)}; }}"
+                            f" QToolButton:checked {{ border: 2px solid {accent}; }}")
+        menu.choices = {}
+        for row, (end, current) in enumerate(zip(("start", "end"), self.current_tips())):
+            label = QLabel(end.capitalize())
+            label.setStyleSheet(f"color: {theme.text_2}; font-size: {theme.font_small}px;")
+            grid.addWidget(label, row, 0)
+            for column, tip in enumerate(TIPS, 1):
+                button = QToolButton()
+                button.setIcon(self._tip_icon(tip, end == "start"))
+                button.setIconSize(QSize(TIP_ICON_PX, TIP_ICON_PX))
+                button.setCheckable(True)
+                button.setChecked(tip == current)
+                button.setToolTip(f"{end.capitalize()}: {TIP_LABELS[tip]}")
+                button.clicked.connect(lambda _=False, end=end, tip=tip: (menu.close(), self.set_tip(**{end: tip})))
+                grid.addWidget(button, row, column)
+                menu.choices[(end, tip)] = button
+        action = QWidgetAction(menu)
+        action.setDefaultWidget(panel)
+        menu.addAction(action)
         return menu
 
     def _tip_menu(self) -> None:
@@ -478,15 +579,15 @@ class DrawOverlay(QWidget):
         self.style = replace(self.style, thickness=value)
         self._restyle(lambda shape: replace(shape, style=replace(shape.style, thickness=value)))
 
-    def set_tip(self, tip: str | None = None, both: bool | None = None) -> None:
-        """Give the selected arrow (and the arrows drawn from now on) the tip `tip` and/or tips at both ends; None
-        keeps that part."""
-        current, current_both = self.current_tip()
-        tip = current if tip is None else tip
-        both = current_both if both is None else both
-        self.tip = (tip, both and tip != "none")
+    def set_tip(self, start: str | None = None, end: str | None = None) -> None:
+        """Give the selected line (and the lines drawn from now on) the tip `start` at its start and/or `end` at its
+        end; None keeps that end's tip."""
+        current = self.current_tips()
+        start = current[0] if start is None else start
+        end = current[1] if end is None else end
+        self.tips = (start, end)
         if isinstance(self.selected_shape(), Arrow):
-            self._restyle(lambda shape: replace(shape, tip=tip, both=both) if isinstance(shape, Arrow) else shape)
+            self._restyle(lambda shape: replace(shape, start=start, end=end) if isinstance(shape, Arrow) else shape)
         else:
             self._sync_palette()
 
@@ -535,7 +636,7 @@ class DrawOverlay(QWidget):
             if widget is not None:
                 widget.deleteLater()
         theme = self.host.theme()
-        label = QLabel("Steps")
+        label = QLabel("Shown on steps")
         label.setStyleSheet(f"color: {theme.text_2}; font-size: {theme.font_small}px;")
         self.steps_row.addWidget(label)
         self.step_buttons = []
@@ -546,11 +647,7 @@ class DrawOverlay(QWidget):
             button.setChecked(k in shown)
             here = " (on show)" if k == on_show else ""
             button.setToolTip(f"Step {k}{here}: {'shown, click to hide' if k in shown else 'hidden, click to show'}")
-            if k == on_show:
-                font = button.font()
-                font.setBold(True)
-                font.setUnderline(True)
-                button.setFont(font)
+            button.setStyleSheet(step_button_style(theme, k in shown, k == on_show))
             button.clicked.connect(lambda _=False, k=k: self.toggle_step(k))
             self.steps_row.addWidget(button)
             self.step_buttons.append(button)
@@ -585,6 +682,68 @@ class DrawOverlay(QWidget):
         if index is not None and self.selected_shape() is not None:
             self.selected = None
             self.commit(lambda d: d.without(index) if index < len(d.items) else d)
+
+    def copy_selected(self) -> bool:
+        """Put the selected shape on the clipboard as its TikZ line; False without one."""
+        shape = self.selected_shape()
+        if shape is None:
+            return False
+        text = clipboard_text(shape, self.drawing)
+        QGuiApplication.clipboard().setText(text)
+        DrawOverlay.copied = (text, self.page.slide if self.page is not None else None)
+        return True
+
+    def cut_selected(self) -> None:
+        if self.editable() and self.copy_selected():
+            self.delete_selected()
+
+    def paste(self) -> None:
+        """Add the shapes on the clipboard (TikZ lines, from this plugin or typed) on top and select the last one. On
+        the slide they were copied from they keep their reveal steps and move aside from the original; on another slide
+        they show on every step, in the same place."""
+        if not self.editable():
+            return
+        text = QGuiApplication.clipboard().text()
+        shapes, colors = read_clipboard(text)
+        if not shapes:
+            self.host.show_message("The clipboard holds no shape to paste.")
+            return
+        keep = DrawOverlay.copied == (text, self.page.slide)
+        self.set_tool("select")
+        self.commit(lambda d: pasted(d, shapes, colors, keep), lambda d: len(d.items) - 1)
+
+    def context_menu(self) -> QMenu:
+        """Right-click on the page: cut, copy, paste, delete and the drawing order of the selected shape."""
+        menu = QMenu(self)
+        selected = self.selected_shape() is not None and self.editable()
+        for label, slot, keys, enabled in (
+                ("Cut", self.cut_selected, QKeySequence.StandardKey.Cut, selected),
+                ("Copy", self.copy_selected, QKeySequence.StandardKey.Copy, selected),
+                ("Paste", self.paste, QKeySequence.StandardKey.Paste, self.editable()),
+                ("Delete", self.delete_selected, QKeySequence.StandardKey.Delete, selected)):
+            action = menu.addAction(label, slot)
+            action.setShortcut(QKeySequence(keys))
+            action.setEnabled(enabled)
+        if selected and len(self.drawing.shapes) > 1:
+            menu.addSeparator()
+            for action in self.layer_menu().actions():
+                menu.addAction(action)
+        return menu
+
+    def contextMenuEvent(self, event) -> None:
+        page = self.page_map()
+        if page is None or not self.editable():
+            event.ignore()
+            return
+        x, y = page.to_mm(event.pos().x(), event.pos().y())
+        visible = self.drawing.visible_at(self.page.step if self.page else None)
+        index = g.topmost(visible, x, y, HIT_PX / page.px_per_mm)
+        if index is not None:
+            self.set_tool("select")
+            self.selected = index
+            self._sync_palette()
+            self.update()
+        self.context_menu().exec(event.globalPos())
 
     def nudge(self, dx: float, dy: float) -> None:
         index = self.selected
@@ -640,7 +799,7 @@ class DrawOverlay(QWidget):
             kind, (x1, y1) = self.drag[1], self.drag[2]
             if shift:
                 x, y = g.constrained(x1, y1, x, y, kind)
-            shape = new_shape(kind, x1, y1, x, y, self.style, self.tip)
+            shape = new_shape(kind, x1, y1, x, y, self.style, self.tips)
             return None, shape if free else g.snapped(shape)
         if what == "handle":
             index, handle, shape = self.drag[1:]
@@ -673,7 +832,7 @@ class DrawOverlay(QWidget):
             x1, y1 = drag[2]
             point = self._mm(event)
             if point is None or math.hypot(point[0] - x1, point[1] - y1) < CLICK_MM:
-                shape = g.snapped(default_shape(drag[1], x1, y1, self.style, self.tip))
+                shape = g.snapped(default_shape(drag[1], x1, y1, self.style, self.tips))
             self.commit(lambda d: d.adding(shape), lambda d: len(d.items) - 1)
         elif shape != self.drawing.items[index]:
             original = drag[-1]
@@ -681,8 +840,26 @@ class DrawOverlay(QWidget):
                         else d, lambda d: index)
         self.update()
 
+    CLIPBOARD_KEYS = (QKeySequence.StandardKey.Copy, QKeySequence.StandardKey.Cut, QKeySequence.StandardKey.Paste)
+
+    def event(self, event) -> bool:
+        # Copy, cut and paste belong to the drawing while it has the focus, before any shortcut of the window.
+        if event.type() == QEvent.Type.ShortcutOverride and any(event.matches(k) for k in self.CLIPBOARD_KEYS):
+            event.accept()
+            return True
+        return super().event(event)
+
     def keyPressEvent(self, event) -> None:
         key, mods = event.key(), event.modifiers()
+        if event.matches(QKeySequence.StandardKey.Copy):
+            self.copy_selected()
+            return
+        if event.matches(QKeySequence.StandardKey.Cut):
+            self.cut_selected()
+            return
+        if event.matches(QKeySequence.StandardKey.Paste):
+            self.paste()
+            return
         for tool, _, _, shortcut in TOOLS:
             if key == shortcut and not mods & ~Qt.KeyboardModifier.ShiftModifier:
                 self.set_tool(tool)
@@ -742,7 +919,7 @@ class DrawOverlay(QWidget):
         painter.setBrush(Qt.BrushStyle.NoBrush)
         if isinstance(shape, Arrow):
             start, end = QPointF(*page.to_px(shape.x1, shape.y1)), QPointF(*page.to_px(shape.x2, shape.y2))
-            paint_arrow(painter, start, end, page.rect[2] / page.size_pt[0], line_pt, shape.tip, shape.both, color,
+            paint_arrow(painter, start, end, page.rect[2] / page.size_pt[0], line_pt, shape.start, shape.end, color,
                         pen.style())
             return
         left, top, right, bottom = shape.box

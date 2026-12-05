@@ -12,33 +12,38 @@ from tikz_draw.tikz_write import write_line
 from tikz_draw.tips import tip_length, tip_shape
 
 
-@pytest.mark.parametrize("tip, both, text", [
-    ("to", False, "\\draw[->] (0,0) -- (10,0);"),
-    ("to", True, "\\draw[<->] (0,0) -- (10,0);"),
-    ("Stealth", False, "\\draw[-{Stealth}] (0,0) -- (10,0);"),
-    ("Latex", True, "\\draw[{Latex}-{Latex}] (0,0) -- (10,0);"),
-    ("Triangle", False, "\\draw[-{Triangle}] (0,0) -- (10,0);"),
-    ("Kite", True, "\\draw[{Kite}-{Kite}] (0,0) -- (10,0);"),
-    ("none", False, "\\draw (0,0) -- (10,0);"),
+@pytest.mark.parametrize("start, end, text", [
+    ("none", "to", "\\draw[->] (0,0) -- (10,0);"),
+    ("to", "none", "\\draw[<-] (0,0) -- (10,0);"),
+    ("to", "to", "\\draw[<->] (0,0) -- (10,0);"),
+    ("none", "Stealth", "\\draw[-{Stealth}] (0,0) -- (10,0);"),
+    ("Stealth", "none", "\\draw[{Stealth}-] (0,0) -- (10,0);"),
+    ("Latex", "Latex", "\\draw[{Latex}-{Latex}] (0,0) -- (10,0);"),
+    ("Latex", "Kite", "\\draw[{Latex}-{Kite}] (0,0) -- (10,0);"),
+    ("to", "Triangle", "\\draw[{To}-{Triangle}] (0,0) -- (10,0);"),
+    ("Kite", "to", "\\draw[{Kite}-{To}] (0,0) -- (10,0);"),
+    ("none", "none", "\\draw (0,0) -- (10,0);"),
 ])
-def test_each_tip_is_written_and_read_back(tip, both, text):
-    arrow = Arrow(0, 0, 10, 0, tip=tip, both=both)
+def test_each_pair_of_tips_is_written_and_read_back(start, end, text):
+    arrow = Arrow(0, 0, 10, 0, start=start, end=end)
     assert write_line(arrow) == text
     assert read_line(text) == arrow
 
 
 def test_other_spellings_are_read():
-    assert read_line("\\draw[-Stealth, black] (0,0) -- (1,0);") == Arrow(0, 0, 1, 0, Style("black"), tip="Stealth")
-    assert read_line("\\draw[-{To}] (0,0) -- (1,0);") == Arrow(0, 0, 1, 0, tip="to")
-    assert read_line("\\draw[tdraw-3366CC] (0,0) -- (1,0);") == Arrow(0, 0, 1, 0, Style("tdraw-3366CC"), tip="none")
-    assert read_line("\\draw[<-] (0,0) -- (1,0);") == Unknown("\\draw[<-] (0,0) -- (1,0);")
+    assert read_line("\\draw[-Stealth, black] (0,0) -- (1,0);") == Arrow(0, 0, 1, 0, Style("black"), end="Stealth")
+    assert read_line("\\draw[-{To}] (0,0) -- (1,0);") == Arrow(0, 0, 1, 0, end="to")
+    assert read_line("\\draw[Latex-Kite] (0,0) -- (1,0);") == Arrow(0, 0, 1, 0, start="Latex", end="Kite")
+    assert read_line("\\draw[tdraw-3366CC] (0,0) -- (1,0);") == Arrow(0, 0, 1, 0, Style("tdraw-3366CC"))
+    assert read_line("\\draw[>-] (0,0) -- (1,0);") == Unknown("\\draw[>-] (0,0) -- (1,0);")
 
 
-def test_new_arrows_get_stealth_and_a_line_has_no_tips_at_both_ends():
-    assert DEFAULT_TIP == "Stealth" and Arrow(0, 0, 1, 1).tip == "Stealth"
-    assert Arrow(0, 0, 1, 1, tip="none", both=True).both is False
+def test_a_new_line_has_no_tips_and_each_end_its_own():
+    assert DEFAULT_TIP == "none" and (Arrow(0, 0, 1, 1).start, Arrow(0, 0, 1, 1).end) == ("none", "none")
     with pytest.raises(ValueError):
-        Arrow(0, 0, 1, 1, tip="Foo")
+        Arrow(0, 0, 1, 1, end="Foo")
+    with pytest.raises(ValueError):
+        Arrow(0, 0, 1, 1, start="Foo")
 
 
 @pytest.mark.parametrize("tip", [t for t in TIPS if t != "none"])
@@ -82,7 +87,7 @@ def test_restacking_moves_a_shape_in_steps_and_keeps_other_lines_in_place():
 QtWidgets = pytest.importorskip("PySide6.QtWidgets")
 from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtGui import QImage, QPainter, QColor  # noqa: E402
-from PySide6.QtCore import QPointF  # noqa: E402
+from PySide6.QtCore import QPointF, QSize  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 
 from tikz_draw.overlay import DrawOverlay, paint_arrow  # noqa: E402
@@ -101,7 +106,7 @@ class RenderingContext(Context):
 
 @pytest.fixture
 def drawn(qapp):
-    text = with_drawing(SLIDE, Drawing((Rect(10, 10, 30, 30), Ellipse(50, 20, 10, 5), Arrow(60, 40, 90, 40, tip="to"))))
+    text = with_drawing(SLIDE, Drawing((Rect(10, 10, 30, 30), Ellipse(50, 20, 10, 5), Arrow(60, 40, 90, 40, end="to"))))
     host = Host(text)
     context = RenderingContext(page())
     widget = DrawOverlay(host, context)
@@ -112,30 +117,46 @@ def drawn(qapp):
     widget.deleteLater()
 
 
-def test_the_tip_menu_sets_the_selected_arrows_tip_and_both_ends(drawn):
+def test_the_tip_menu_sets_each_end_of_the_selected_line(drawn):
     widget, host, context = drawn
     widget.selected = 2
-    menu = widget.tip_menu()
-    labels = [a.text() for a in menu.actions() if a.text()]
-    assert labels[0] == "Stealth" and "Tips at both ends" in labels
-    assert [a.text() for a in menu.actions() if a.isChecked()] == ["TikZ default (to)"]
-    widget.set_tip("Latex")
-    assert drawing_of(host.text).items[2] == Arrow(60, 40, 90, 40, tip="Latex")
-    widget.set_tip(both=True)
-    assert "\\draw[{Latex}-{Latex}] (60,40) -- (90,40);" in host.text
+    choices = widget.tip_menu().choices
+    assert list(choices) == [(end, tip) for end in ("start", "end") for tip in TIPS]
+    assert [key for key, button in choices.items() if button.isChecked()] == [("start", "none"), ("end", "to")]
+    assert choices[("end", "Kite")].toolTip() == "End: Kite"
+    assert all(b.iconSize() == QSize(40, 40) for b in choices.values())     # large enough to see the tip
+    choices[("end", "Latex")].click()
+    assert drawing_of(host.text).items[2] == Arrow(60, 40, 90, 40, end="Latex")
+    widget.tip_menu().choices[("start", "Kite")].click()
+    assert "\\draw[{Kite}-{Latex}] (60,40) -- (90,40);" in host.text
     assert context.renders == 2                  # each change asks for a render
+    assert widget.tips == ("Kite", "Latex")      # like colour and thickness: the next lines get the last choice
     widget.selected = None
-    widget.set_tip("Kite")                       # nothing selected: the next arrows get it
-    assert widget.tip == ("Kite", True)
+    widget.set_tip(start="none")
+    assert widget.tips == ("none", "Latex") and context.renders == 2
 
 
-def test_new_arrows_take_the_chosen_tip(drawn):
+def test_new_lines_have_no_tips_until_the_menu_gives_them(drawn):
     widget, host, _ = drawn
     widget.selected = None
-    widget.set_tip("Triangle")
-    widget.set_tool("arrow")
+    widget.set_tool("line")
     drag(widget, px(20, 70), px(60, 70))
-    assert "\\draw[-{Triangle}] (20,70) -- (60,70);" in host.text
+    assert "\\draw (20,70) -- (60,70);" in host.text
+    widget.set_tip(end="Triangle")
+    widget.set_tool("line")
+    drag(widget, px(20, 80), px(60, 80))
+    assert "\\draw[-{Triangle}] (20,80) -- (60,80);" in host.text
+
+
+def test_the_tip_button_shows_only_where_a_tip_can_go(drawn):
+    widget, _, _ = drawn
+    for selected, tool, shown in ((None, "select", True), (0, "select", False), (1, "select", False),
+                                  (2, "select", True), (None, "line", True), (None, "rect", False),
+                                  (None, "ellipse", False)):
+        widget.set_tool(tool)
+        widget.selected = selected
+        widget._sync_palette()
+        assert widget.tip_button.isVisibleTo(widget) is shown, (selected, tool)
 
 
 def test_page_keys_and_the_layer_menu_restack_the_selected_shape(drawn):
@@ -170,7 +191,7 @@ def test_each_tip_paints_and_no_line_shows_beyond_it(qapp, tip):
     image = QImage(200, 60, QImage.Format.Format_ARGB32)
     image.fill(Qt.GlobalColor.white)
     painter = QPainter(image)
-    paint_arrow(painter, QPointF(10, 30), QPointF(150, 30), 2.0, 5.0, tip, True, QColor("black"))
+    paint_arrow(painter, QPointF(10, 30), QPointF(150, 30), 2.0, 5.0, tip, tip, QColor("black"))
     painter.end()
     assert image.pixelColor(100, 30).lightness() < 50                  # the line
     assert image.pixelColor(158, 30).lightness() > 200                 # nothing past the end
