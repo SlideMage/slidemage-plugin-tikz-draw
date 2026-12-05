@@ -39,11 +39,11 @@ millimetres from the page's top-left corner, which you can edit by hand; the nex
 - **Undo** is the Source view's: every change is one undo step there. Esc or the close button (X) leaves drawing.
 
 The preview shows a new shape at once, as an outline, until the slide has been typeset again with it; with SlideMage
-1.3 or later the plugin has the slide typeset again after every change, even when rendering after each save is off.
+1.2.2-beta.2 or later the plugin has the slide typeset again after every change, even when rendering after each save is off.
 A pinned slide version, or a page that is not the slide's own, cannot be drawn on; the toolbar says why.
 
 Needs SlideMage 1.2 or later; the deck's colours, every step button and use without a restart after install need 1.2.2,
-the new render after each change 1.3.
+the new render after each change 1.2.2-beta.2.
 
 ## Development
 

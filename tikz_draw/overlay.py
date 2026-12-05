@@ -6,7 +6,7 @@ into changes of the slide's TikZ block, one Source-view undo step per finished g
 What it paints: a shape the rendered page already shows as it is (the same shape in the drawing of the text the page
 was rendered from) is left to the image; every other shape, a new one or one moved since, is a ghost, an outline in
 its own colour with its arrow tips as TikZ draws them (tips.py), until the next render shows it. After each change it
-asks SlideMage to render the slide again (PreviewToolContext.render, SlideMage 1.3; older versions render when the
+asks SlideMage to render the slide again (PreviewToolContext.render, SlideMage 1.2.2-beta.2; older versions render when the
 user has rendering after each save on). Shapes hidden on the reveal step the page shows are faint. The selected
 shape gets its handles.
 
@@ -650,7 +650,7 @@ class DrawOverlay(QWidget):
             self.selected = select(self.drawing)
         self._sync_palette()
         self.update()
-        render = getattr(self.context, "render", None)      # SlideMage 1.3: show the change on the page soon
+        render = getattr(self.context, "render", None)      # SlideMage 1.2.2-beta.2: show the change on the page soon
         if render is not None:
             try:
                 render()
