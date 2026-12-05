@@ -38,10 +38,11 @@ def width_pt(thickness: str | None) -> float:
     return float(match.group(1)) if match else WIDTH_PT[thickness]
 
 
-# Arrow tips, as TikZ names them (arrows.meta, which SlideMage's preamble loads): "to" is TikZ's own "->", "none" a
-# plain line. Every tip but "none" may sit at both ends.
+# Arrow tips, as TikZ names them (arrows.meta, which SlideMage's preamble loads): "to" is TikZ's own "->", "none" no
+# tip. Each end of a line has its own. A new line has none (user, 2026-12-05); the menu offers Stealth first, the tip
+# the IA2 deck's arrows use most.
 TIPS = ("Stealth", "to", "Latex", "Triangle", "Kite", "none")
-DEFAULT_TIP = "Stealth"     # the tip the IA2 deck's arrows use most (user, 2026-12-05); "->" lines read as "to"
+DEFAULT_TIP = "none"
 TIP_LABELS = {"to": "TikZ default (to)", "Stealth": "Stealth", "Latex": "Latex", "Triangle": "Triangle",
               "Kite": "Kite", "none": "No tip (a line)"}
 
@@ -182,14 +183,13 @@ class Arrow:
     style: Style = field(default_factory=Style)
     reveal: Reveal | None = None
     line: str | None = field(default=None, compare=False)    # as read; written back while it still reads as this
-    tip: str = DEFAULT_TIP      # one of TIPS
-    both: bool = False          # the tip at the start too
+    start: str = DEFAULT_TIP    # the tip at (x1, y1), one of TIPS
+    end: str = DEFAULT_TIP      # the tip at (x2, y2)
 
     def __post_init__(self) -> None:
-        if self.tip not in TIPS:
-            raise ValueError(f"unknown arrow tip {self.tip!r}")
-        if self.tip == "none" and self.both:
-            object.__setattr__(self, "both", False)     # a line has no tips at either end
+        for tip in (self.start, self.end):
+            if tip not in TIPS:
+                raise ValueError(f"unknown arrow tip {tip!r}")
 
     @property
     def box(self) -> tuple[float, float, float, float]:
