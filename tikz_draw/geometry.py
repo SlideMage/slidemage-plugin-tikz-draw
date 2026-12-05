@@ -11,7 +11,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, replace
 
-from .model import Arrow, Ellipse, Rect, Shape
+from .model import Arrow, BlockArrow, Ellipse, Rect, Shape
 
 MM_PER_PT = 25.4 / 72      # a PDF point (TeX's bp) is 1/72 in
 SNAP_MM = 0.5
@@ -72,11 +72,32 @@ def _segment_distance(px: float, py: float, x1: float, y1: float, x2: float, y2:
     return math.hypot(px - (x1 + t * dx), py - (y1 + t * dy))
 
 
+def _inside_polygon(x: float, y: float, points: list[tuple[float, float]]) -> bool:
+    inside = False
+    for (ax, ay), (bx, by) in zip(points, points[1:] + points[:1]):
+        if (ay > y) != (by > y) and x < ax + (y - ay) * (bx - ax) / (by - ay):
+            inside = not inside
+    return inside
+
+
+def _axis(shape: BlockArrow) -> tuple[float, float, float, float]:
+    """The block arrow's direction (ux, uy) and its left side (nx, ny), unit vectors."""
+    dx, dy = shape.x2 - shape.x1, shape.y2 - shape.y1
+    length = math.hypot(dx, dy)
+    ux, uy = (dx / length, dy / length) if length else (1.0, 0.0)
+    return ux, uy, uy, -ux
+
+
 def hit(shape: Shape, x: float, y: float, tolerance: float) -> str | None:
     """Where the point (mm) is on the shape: "edge" within `tolerance` (mm) of its outline, "inside" within its
     area (rectangles and ellipses), else None. An arrow has only an edge."""
     if isinstance(shape, Arrow):
         return "edge" if _segment_distance(x, y, shape.x1, shape.y1, shape.x2, shape.y2) <= tolerance else None
+    if isinstance(shape, BlockArrow):
+        points = shape.corners
+        if any(_segment_distance(x, y, *a, *b) <= tolerance for a, b in zip(points, points[1:] + points[:1])):
+            return "edge"
+        return "inside" if _inside_polygon(x, y, points) else None
     if isinstance(shape, Rect):
         left, top, right, bottom = shape.box
         if left - tolerance <= x <= right + tolerance and top - tolerance <= y <= bottom + tolerance:
@@ -119,6 +140,10 @@ def handles(shape: Shape) -> dict[str, tuple[float, float]]:
     ellipse's box."""
     if isinstance(shape, Arrow):
         return {"start": (shape.x1, shape.y1), "end": (shape.x2, shape.y2)}
+    if isinstance(shape, BlockArrow):
+        corners = shape.corners
+        shaft = ((corners[0][0] + corners[1][0]) / 2, (corners[0][1] + corners[1][1]) / 2)
+        return {"start": (shape.x1, shape.y1), "end": (shape.x2, shape.y2), "head": corners[2], "shaft": shaft}
     left, top, right, bottom = shape.box
     mx, my = (left + right) / 2, (top + bottom) / 2
     return {"nw": (left, top), "n": (mx, top), "ne": (right, top), "e": (right, my),
@@ -148,6 +173,20 @@ def drag_handle(shape: Shape, handle: str, x: float, y: float) -> Shape:
         if handle == "end":
             return replace(shape, x2=x, y2=y)
         raise ValueError(f"an arrow has no handle {handle!r}")
+    if isinstance(shape, BlockArrow):
+        ux, uy, nx, ny = _axis(shape)
+        if handle == "start":
+            return replace(shape, x1=x, y1=y)
+        if handle == "end":
+            return replace(shape, x2=x, y2=y)
+        if handle == "head":        # the head's corner: its length back from the point and its width
+            along = (shape.x2 - x) * ux + (shape.y2 - y) * uy
+            across = abs((x - shape.x2) * nx + (y - shape.y2) * ny)
+            return replace(shape, head_length=max(MIN_SIZE_MM, along), head=max(MIN_SIZE_MM, 2 * across))
+        if handle == "shaft":       # the shaft's side: its width
+            across = abs((x - shape.x1) * nx + (y - shape.y1) * ny)
+            return replace(shape, shaft=max(MIN_SIZE_MM, 2 * across))
+        raise ValueError(f"a block arrow has no handle {handle!r}")
     if handle not in HANDLES:
         raise ValueError(f"unknown handle {handle!r}")
     left, top, right, bottom = shape.box
@@ -174,6 +213,9 @@ def snapped(shape: Shape, step: float = SNAP_MM) -> Shape:
     if isinstance(shape, Ellipse):
         return replace(shape, cx=snap(shape.cx, step), cy=snap(shape.cy, step), rx=snap(shape.rx, step),
                        ry=snap(shape.ry, step))
+    if isinstance(shape, BlockArrow):
+        shape = replace(shape, shaft=max(step, snap(shape.shaft, step)), head=max(step, snap(shape.head, step)),
+                        head_length=max(step, snap(shape.head_length, step)))
     return replace(shape, x1=snap(shape.x1, step), y1=snap(shape.y1, step), x2=snap(shape.x2, step),
                    y2=snap(shape.y2, step))
 
@@ -182,7 +224,7 @@ def constrained(x1: float, y1: float, x2: float, y2: float, kind: type) -> tuple
     """The drag's end point with Shift held: a square box (rectangles, ellipses), or an arrow at a multiple of 45
     degrees, keeping its length."""
     dx, dy = x2 - x1, y2 - y1
-    if kind is Arrow:
+    if kind in (Arrow, BlockArrow):
         length = math.hypot(dx, dy)
         if length == 0:
             return x2, y2

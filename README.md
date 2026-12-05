@@ -1,13 +1,19 @@
 # TikZ drawing
 
-Draw on the slide preview in [SlideMage](https://slidemage.org/): rectangles, ellipses, lines and arrows, placed with the
+Draw on the slide preview in [SlideMage](https://slidemage.org/): rectangles, ellipses, lines, arrows and block arrows, placed with the
 mouse, moved and resized with handles. The plugin writes the drawing into the slide as one block of plain TikZ, in
 millimetres from the page's top-left corner, which you can edit by hand; the next time you draw, your edits are kept.
 
-- **Draw** with the button above the preview: pick Rectangle (R), Ellipse (E) or Line (L) and drag, or click for a
-  default size. Positions snap to 0.5 mm; hold Shift for a square, a circle or a straight line, Alt to place freely.
+- **Draw** with the button above the preview: pick Rectangle (R), Ellipse (E), Line (L) or Block arrow (B) and
+  drag (a block arrow from its tail to its point), or click for a default size. Positions snap to 0.5 mm; hold Shift for a square, a circle or a straight line, Alt to place freely.
 - **Change** a shape with Select (V): drag it to move it, drag a handle to resize it, nudge it 1 mm with the arrow keys
   (5 mm with Shift), remove it with Delete.
+- **Fill and corners:** a rectangle, an ellipse or a block arrow can be filled with any colour the outline can have,
+  with a transparency (0 to 100 %); a rectangle's or block arrow's corners can be rounded (a radius in mm). Written as
+  `fill=...`, `fill opacity=...`, `rounded corners=...mm`. The buttons show only for the shapes they apply to.
+- **Block arrows:** a broad arrow that can be filled, drawn as one closed TikZ path of its seven corners. Besides its
+  tail and point, drag the head's corner to change the head's length and width, and the handle on the shaft's side
+  to change the shaft's width.
 - **Copy, cut and paste** the selected shape with Ctrl+C, Ctrl+X and Ctrl+V or the right-click menu. The clipboard gets
   the shape's TikZ line (with the colour definition of a custom colour), so it also pastes into the Source view, and
   TikZ lines copied from there paste as shapes. Pasted on the same slide, a copy lands 5 mm right of and below the
@@ -82,6 +88,8 @@ PYTHONPATH=<SlideMage>/src:. QT_QPA_PLATFORM=offscreen python -m pytest -q
 - `test_geometry.py`, `test_write_read.py`, `test_source_block.py`: the pure parts.
 - `test_overlay.py`, `test_tips_layers.py`, `test_steps_clipboard.py`: the overlay with a stand-in host and synthetic
   mouse and key events; the tips and the drawing order; the step buttons and copy, cut and paste.
+- `test_fill_round_block.py`: fills, rounded corners and block arrows, written, read, hit, dragged and set from the
+  menus.
 - `test_smoke.py`, `test_in_slidemage.py`: SlideMage's own loader, a real Preview pane and the real host; a drag
   lands in the slide file.
 - `test_compile.py`: the block through real LuaLaTeX, by SlideMage's own preview render (skipped without latexmk
