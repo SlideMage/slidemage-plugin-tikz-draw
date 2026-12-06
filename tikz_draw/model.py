@@ -302,21 +302,48 @@ class Arrow:
         return min(self.x1, self.x2), min(self.y1, self.y2), max(self.x1, self.x2), max(self.y1, self.y2)
 
 
+def _free_ends(shape) -> list:
+    """The coordinates of a line's or block arrow's ends that are not pinned (None for a pinned one)."""
+    return [None if pin is not None else at
+            for pin, at in ((shape.pin1, (shape.x1, shape.y1)), (shape.pin2, (shape.x2, shape.y2)))]
+
+
+def _block_key(shape) -> tuple:
+    return shape.shaft, shape.head, shape.head_length, shape.style, shape.reveal, shape.pin1, shape.pin2
+
+
 @dataclass(frozen=True)
 class BlockArrow:
     """A broad arrow drawn as one outline that can be filled: a shaft `shaft` mm wide from (x1, y1) and a head
-    `head` mm wide and `head_length` mm long whose point is (x2, y2). Written as a closed path of its seven corners."""
+    `head` mm wide and `head_length` mm long whose point is (x2, y2). Written as a closed path of its seven corners;
+    with an end pinned to a node (`pin1` the tail, `pin2` the point) as a "let" path that works them out from the
+    ends, whose pinned coordinates are only where the editor last showed them (not compared, not written)."""
 
-    x1: float
-    y1: float
-    x2: float
-    y2: float
+    x1: float = field(compare=False)
+    y1: float = field(compare=False)
+    x2: float = field(compare=False)
+    y2: float = field(compare=False)
     shaft: float = 8.0
     head: float = 16.0
     head_length: float = 8.0
     style: Style = field(default_factory=Style)
     reveal: Reveal | None = None
     line: str | None = field(default=None, compare=False)    # as read; written back while it still reads as this
+    pin1: Pin | None = None     # the tail pinned to a node
+    pin2: Pin | None = None     # the point pinned to a node
+
+    def __eq__(self, other) -> bool:
+        """Equal when written alike: a pinned end's coordinates do not count, a free end's do."""
+        if not isinstance(other, BlockArrow):
+            return NotImplemented
+        return _free_ends(self) == _free_ends(other) and _block_key(self) == _block_key(other)
+
+    def __hash__(self) -> int:
+        return hash(_block_key(self))
+
+    @property
+    def pins(self) -> tuple["Pin | None", "Pin | None"]:
+        return self.pin1, self.pin2
 
     @property
     def corners(self) -> list[tuple[float, float]]:

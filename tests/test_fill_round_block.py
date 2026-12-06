@@ -144,3 +144,16 @@ def test_a_box_handle_dragged_past_the_opposite_side_turns_the_box_over():
     pin = Pin("tdw1", "west")
     turned = g.drag_handle(replace(rect, side_pins=(pin, None, None, None)), "e", 4, 0)
     assert turned.side_pins == (None, None, pin, None) and turned.box == (4, 10, 10, 20)   # the pinned side is now right
+
+
+def test_a_block_arrow_with_a_pinned_end_is_written_as_a_let_path_and_read_back():
+    arrow = BlockArrow(10, 20, 40, 20, 6, 14, 7, Style(fill="black"), pin2=Pin("tdw1", "south"))
+    line = write_line(arrow)
+    assert line.startswith("\\draw[fill=black] let \\p1 = (10,20), \\p2 = (tdw1.south), \\n1 = {atan2(")
+    assert "\\n2 = {min(7mm,veclen(" in line and "(\\n1+90:3mm)" in line and "(\\n1-90:7mm)" in line
+    assert read_line(line) == arrow and read_line(line).pin2 == Pin("tdw1", "south")
+    both = replace(arrow, pin1=Pin("tdw2"))
+    assert read_line(write_line(both)) == both
+    assert isinstance(read_line(line.replace("(\\n1+90:7mm)", "(\\n1+90:8mm)")), Unknown)     # not one the editor writes
+    assert g.drag_handle(arrow, "end", 50, 20).pin2 is None and g.moved(arrow, 1, 1).pins == (None, None)
+    assert g.drag_handle(arrow, "head", 30, 10).pin2 == Pin("tdw1", "south")         # the head's size keeps the pin

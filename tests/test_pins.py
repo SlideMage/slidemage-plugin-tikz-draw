@@ -11,7 +11,7 @@ from types import SimpleNamespace
 import pytest
 
 from tikz_draw import geometry as g, pins
-from tikz_draw.model import Arrow, Ellipse, Pin, Rect, Reveal
+from tikz_draw.model import Arrow, BlockArrow, Ellipse, Pin, Rect, Reveal
 from tikz_draw.tikz_read import read_line
 from tikz_draw.tikz_write import write_line
 
@@ -107,6 +107,8 @@ def test_the_word_s_first_reveal_step_is_passed_on():
 QtWidgets = pytest.importorskip("PySide6.QtWidgets")
 from test_overlay import Context, Host, drag, overlay as overlay, page, px, qapp as qapp  # noqa: E402,F401
 from tikz_draw.overlay import DrawOverlay  # noqa: E402
+from PySide6.QtCore import Qt  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
 from tikz_draw.source_block import drawing_of, with_drawing  # noqa: E402
 
 
@@ -296,3 +298,52 @@ def test_a_rectangle_corner_and_an_ellipse_side_dragged_onto_words_are_pinned(qa
         assert "SMTikzword{tdw1}" not in host.text and "SMTikzword{tdw2}{costs}" in host.text
     finally:
         widget.close()
+
+
+def test_a_block_arrow_end_dragged_onto_a_word_is_pinned(qapp):
+    text = with_drawing(TEXT, drawing_of(TEXT).adding(BlockArrow(10, 60, 50, 60)))
+    words = [word(text, "revenue", 20), word(text, "costs", 70)]
+    widget, host = pinned_overlay(qapp, text, words)
+    try:
+        widget.selected = 0
+        widget._sync_palette()
+        assert widget.pin_button.isVisible()            # a block arrow can be pinned too
+        drag(widget, px(50, 60), px(73, 24.5))          # its point onto "costs", near its bottom
+        arrow = drawing_of(host.text).items[0]
+        assert isinstance(arrow, BlockArrow) and arrow.pins == (None, Pin("tdw1", "south"))
+        assert "let \\p1 = (10,60), \\p2 = (tdw1.south)" in host.text
+        shown = widget.resolved(arrow)
+        assert (shown.x2, shown.y2) == pytest.approx((75, 25))       # the middle of the word's foot
+        widget.selected = 0
+        drag(widget, px(42.5, 42.5), px(47.5, 42.5))    # moving it frees it; "costs" is unwrapped
+        assert drawing_of(host.text).items[0].pins == (None, None) and "SMTikzword" not in host.text
+    finally:
+        widget.close()
+
+
+def test_a_note_says_pinning_waits_while_the_page_has_no_words_yet(qapp):
+    text = with_drawing(TEXT, drawing_of(TEXT).adding(Arrow(10, 60, 50, 60)))
+    widget, host = pinned_overlay(qapp, text, [word(text, "costs", 70)])
+    try:
+        assert widget.words_ready()
+        widget.page.words = None                        # a render is in, its words are still being read
+        widget.context.words = []
+        assert not widget.words_ready()
+        widget.selected = 0
+        QTest.mousePress(widget, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, px(50, 60))
+        QTest.mouseMove(widget, px(60, 40))
+        QTest.mouseMove(widget, px(73, 24.5))
+        assert widget.pin_waits and widget.pointer is not None
+        widget.grab()                                   # paints the note
+        QTest.mouseRelease(widget, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, px(73, 24.5))
+        assert not widget.pin_waits and drawing_of(host.text).items[0].pin2 is None
+    finally:
+        widget.close()
+
+
+def test_the_drawing_tools_have_a_cross_cursor(overlay):
+    widget, _ = overlay
+    for tool, shape in (("rect", Qt.CursorShape.CrossCursor), ("line", Qt.CursorShape.CrossCursor),
+                        ("select", Qt.CursorShape.ArrowCursor)):
+        widget.set_tool(tool)
+        assert widget.cursor().shape() == shape, tool

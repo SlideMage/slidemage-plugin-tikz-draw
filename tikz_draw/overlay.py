@@ -67,6 +67,7 @@ TIP_ICON_PX = 40                # the tip menu's icons, square, so a tip's shape
 HIT_PX = 6          # how near the pointer must be to an outline or a handle, in pixels
 HANDLE_PX = 7       # a handle's side
 PIN_DOT_PX = 5      # a pinned end's dot
+PIN_WAIT_TIP = "Pinning to words works once the slide has rendered"
 PIN_REACH_MM = 3.0  # an arrow end dropped this near a word is pinned to it
 PIN_TIP = ("Pinning to words is on (P): a line's end dropped on a word follows it. Hold Ctrl while dragging to place "
            "an end freely")
@@ -310,6 +311,8 @@ class DrawOverlay(QWidget):
         self.drag: tuple | None = None          # (what, ...) while the mouse button is down
         self.preview = None                     # (index or None, shape) while dragging
         self.hover_word = None                  # the page word under a dragged arrow end (PageWord), to pin it to
+        self.pin_waits = False                  # a dragged end could be pinned, but the page's words are not in yet
+        self.pointer: QPointF | None = None     # where the pointer is while dragging (px)
         self.press: tuple[float, float] | None = None   # where the mouse button went down (mm)
         self.pin_boxes: dict[str, tuple[float, float, float, float]] = {}   # node name -> its box on the page, mm
         self._pins_slide = None                 # the slide pin_boxes belong to
@@ -393,7 +396,7 @@ class DrawOverlay(QWidget):
         # nothing selected, all of them: they set what new shapes get).
         kind = type(selected) if selected is not None else KINDS.get(self.tool)
         self.tip_button.setVisible(kind in (None, Arrow))
-        self.pin_button.setVisible(isinstance(selected, (Arrow, Rect, Ellipse)))     # only for a shape that can be pinned
+        self.pin_button.setVisible(isinstance(selected, (Arrow, BlockArrow, Rect, Ellipse)))     # only for a shape that can be pinned
         if hasattr(self.pin_button, "set_active"):
             self.pin_button.set_active(DrawOverlay.pin_words)
         self.pin_button.setToolTip(PIN_TIP if DrawOverlay.pin_words else PIN_OFF_TIP)
@@ -656,7 +659,7 @@ class DrawOverlay(QWidget):
             if isinstance(shape, Rect):
                 return replace(shape, x1=sides[0], y1=sides[1], x2=sides[2], y2=sides[3])
             return g.with_box(shape, *sides)
-        if not isinstance(shape, Arrow) or (shape.pin1 is None and shape.pin2 is None):
+        if not isinstance(shape, (Arrow, BlockArrow)) or (shape.pin1 is None and shape.pin2 is None):
             return shape
         for pin, keys in ((shape.pin1, ("x1", "y1")), (shape.pin2, ("x2", "y2"))):
             if pin is None:
@@ -672,6 +675,13 @@ class DrawOverlay(QWidget):
         """(index, shape as the page shows it) of the shapes on reveal step `step` that can be shown."""
         found = [(i, self.resolved(s)) for i, s in self.drawing.visible_at(step)]
         return [(i, s) for i, s in found if s is not None]
+
+    def words_ready(self) -> bool:
+        """Whether the page's words are in, to pin to: False while the words of a new render are still being read
+        (True on a SlideMage without page words, where waiting does not help)."""
+        if self.page is None:
+            return False
+        return not hasattr(self.page, "words") or self.page.words is not None
 
     def word_at(self, x: float, y: float):
         """The page word an arrow end at the point (mm) is pinned to: the one under it, else the nearest within
@@ -757,6 +767,7 @@ class DrawOverlay(QWidget):
 
     def set_tool(self, tool: str) -> None:
         self.tool = tool
+        self.setCursor(Qt.CursorShape.ArrowCursor if tool == "select" else Qt.CursorShape.CrossCursor)
         if tool != "select":
             self.selected = None
         self._sync_palette()
@@ -1150,7 +1161,9 @@ class DrawOverlay(QWidget):
             self.hover_word = None
             ctrl = bool(event.modifiers() & Qt.KeyboardModifier.ControlModifier)
             pinning = DrawOverlay.pin_words != ctrl         # Ctrl does the opposite of the pin button
-            can_pin = (isinstance(shape, Arrow) and handle in ("start", "end")) or isinstance(shape, (Rect, Ellipse))
+            can_pin = ((isinstance(shape, (Arrow, BlockArrow)) and handle in ("start", "end"))
+                       or isinstance(shape, (Rect, Ellipse)))
+            self.pin_waits = can_pin and pinning and not shift and not self.words_ready()
             if can_pin and pinning and not shift:
                 self.hover_word = self.word_at(x, y)
             if self.hover_word is not None:     # the end sits on the word's anchor nearest the pointer
@@ -1180,6 +1193,7 @@ class DrawOverlay(QWidget):
 
     def mouseMoveEvent(self, event) -> None:
         if self.drag is not None:
+            self.pointer = event.position()
             self.preview = self._dragged(event)
             self.update()
 
@@ -1188,6 +1202,7 @@ class DrawOverlay(QWidget):
             return
         result, drag = self._dragged(event), self.drag
         word, self.hover_word = self.hover_word, None
+        self.pin_waits, self.pointer = False, None
         self.drag = self.preview = None
         if result is None:
             self.update()
@@ -1274,6 +1289,8 @@ class DrawOverlay(QWidget):
                 self._paint_shape(painter, page, shown, 70 if later else 200)
         if self.hover_word is not None:
             self._paint_word(painter, page, self.hover_word)
+        if self.pin_waits and self.pointer is not None:
+            self._paint_hint(painter, self.pointer, PIN_WAIT_TIP)
         if self.preview is not None:
             self._paint_shape(painter, page, self.preview[1], 230)
         shape = self.preview[1] if self.preview is not None and self.preview[0] == self.selected else self.selected_shape()
@@ -1306,6 +1323,11 @@ class DrawOverlay(QWidget):
                 painter.drawPath(rounded_path(points, radius))
             else:
                 painter.drawPolygon(points)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(color)
+            for pin, at in ((shape.pin1, (shape.x1, shape.y1)), (shape.pin2, (shape.x2, shape.y2))):
+                if pin is not None:
+                    painter.drawEllipse(QPointF(*page.to_px(*at)), PIN_DOT_PX / 2, PIN_DOT_PX / 2)
             return
         if isinstance(shape, Arrow):
             start, end = QPointF(*page.to_px(shape.x1, shape.y1)), QPointF(*page.to_px(shape.x2, shape.y2))
@@ -1334,6 +1356,17 @@ class DrawOverlay(QWidget):
             places = g.handles(shape)
             for name in dots:
                 painter.drawEllipse(QPointF(*page.to_px(*places[name])), PIN_DOT_PX / 2, PIN_DOT_PX / 2)
+
+    def _paint_hint(self, painter: QPainter, at: QPointF, text: str) -> None:
+        """A small note beside the pointer."""
+        theme = self.host.theme()
+        metrics = painter.fontMetrics()
+        box = QRectF(at.x() + 16, at.y() + 16, metrics.horizontalAdvance(text) + 12, metrics.height() + 6)
+        painter.setPen(QPen(QColor(theme.line), 1))
+        painter.setBrush(QColor(theme.surface))
+        painter.drawRoundedRect(box, 4, 4)
+        painter.setPen(QColor(theme.text))
+        painter.drawText(box, Qt.AlignmentFlag.AlignCenter, text)
 
     def _paint_word(self, painter: QPainter, page: g.PageMap, word) -> None:
         """The outline of the word a dragged arrow end would be pinned to."""

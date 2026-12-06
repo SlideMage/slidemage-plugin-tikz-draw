@@ -9,6 +9,7 @@ PYTHONPATH=<SlideMage>/src:. python -m pytest -q tests/test_compile.py
 """
 from __future__ import annotations
 
+import math
 import shutil
 
 import pytest
@@ -238,3 +239,29 @@ def test_a_rectangle_corner_and_an_ellipse_side_pinned_to_words_follow_them(rend
         assert costs[1] * MM < rect[1] <= costs[3] * MM + 0.5
         assert ellipse[2] == pytest.approx(stay[0] * MM, abs=0.3)                               # right side at "stay"
         assert ellipse[1] == pytest.approx(45, abs=0.3) and ellipse[3] == pytest.approx(55, abs=0.3)
+
+
+def test_a_block_arrow_pinned_to_a_word_points_at_it(render):
+    """A block arrow from a fixed tail to (tdw1.south): TikZ works out its seven corners from the ends (the "let"
+    path), and they are where the editor shows them, also after the word moves."""
+    from tikz_draw import pins
+    from tikz_draw.model import BlockArrow, Pin
+
+    def slide(before):
+        text = SLIDE.replace("Some text.", f"The revenue rises {before}while the costs stay flat.")
+        start = text.index("costs")
+        text = pins.wrap(text, start, start + 5, "tdw1")
+        arrow = BlockArrow(20, 90, 0, 0, 6, 14, 7, Style(fill="c_custom_red"), pin2=Pin("tdw1", "south"))
+        return with_drawing(text, Drawing((arrow,)))
+
+    for before in ("", "and rises and rises "):
+        (drawings, words), = render(slide(before))
+        filled = [d for d in drawings if d.get("fill") and near(d["fill"], RED)]
+        assert len(filled) == 1, filled
+        points = [(p.x * MM, p.y * MM) for item in filled[0]["items"] for p in item[1:] if hasattr(p, "x")]
+        costs = next(w for w in words if w[4] == "costs")
+        tip = max(points, key=lambda p: math.hypot(p[0] - 20, p[1] - 90))
+        assert tip[0] == pytest.approx((costs[0] + costs[2]) / 2 * MM, abs=0.3)          # under the word's middle
+        assert costs[1] * MM < tip[1] <= costs[3] * MM + 0.5                             # at its foot
+        for corner in BlockArrow(20, 90, *tip, 6, 14, 7).corners:
+            assert min(math.hypot(x - corner[0], y - corner[1]) for x, y in points) < 0.4, (before, corner)

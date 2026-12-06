@@ -68,6 +68,22 @@ def options(item: Item) -> list[str]:
 ELLIPSE_BETWEEN = "($(\\p1)!0.5!(\\p2)$) ellipse [x radius={abs(\\x2-\\x1)/2}, y radius={abs(\\y2-\\y1)/2}]"
 
 
+def block_corners(shaft: float, head: float) -> str:
+    """The seven corners of a block arrow from \\p1 (its tail) to \\p2 (its point), \\n1 its direction and \\n2 the
+    head's length (at most the arrow's), in the order of BlockArrow.corners (left of the direction of travel first)."""
+    s, h = fmt(shaft / 2), fmt(head / 2)
+    neck = "($(\\p2)+(\\n1:-\\n2)+(\\n1{side}90:{w}mm)$)"
+    return " -- ".join([f"($(\\p1)+(\\n1+90:{s}mm)$)", neck.format(side="+", w=s), neck.format(side="+", w=h), "(\\p2)",
+                        neck.format(side="-", w=h), neck.format(side="-", w=s), f"($(\\p1)+(\\n1-90:{s}mm)$)",
+                        "cycle"])
+
+
+def block_between(first: str, second: str, shaft: float, head: float, head_length: float) -> str:
+    """A block arrow's path from the point `first` to `second` (nodes or coordinates), worked out by TikZ (calc)."""
+    return (f"let \\p1 = {first}, \\p2 = {second}, \\n1 = {{atan2(\\y2-\\y1,\\x2-\\x1)}}, "
+            f"\\n2 = {{min({fmt(head_length)}mm,veclen(\\x2-\\x1,\\y2-\\y1))}} in {block_corners(shaft, head)}")
+
+
 def corner(x: float, x_pin, y: float, y_pin) -> str:
     """A box corner: "(20,30)"; on a node "(tdw1.south east)"; with only its x or its y on a node, TikZ's |- point:
     "(tdw1.east |- 0,30)" (x of the node, y 30), "(20,0 |- tdw1.south)" (x 20, y of the node)."""
@@ -98,6 +114,10 @@ def draw_command(item: Item) -> str:
         first = item.pin1.ref() if item.pin1 else f"({fmt(item.x1)},{fmt(item.y1)})"
         second = item.pin2.ref() if item.pin2 else f"({fmt(item.x2)},{fmt(item.y2)})"
         path = f"{first} -- {second}"
+    elif isinstance(item, BlockArrow) and (item.pin1 or item.pin2):
+        first = item.pin1.ref() if item.pin1 else f"({fmt(item.x1)},{fmt(item.y1)})"
+        second = item.pin2.ref() if item.pin2 else f"({fmt(item.x2)},{fmt(item.y2)})"
+        path = block_between(first, second, item.shaft, item.head, item.head_length)
     elif isinstance(item, BlockArrow):
         path = " -- ".join(f"({fmt(x)},{fmt(y)})" for x, y in item.corners) + " -- cycle"
     else:

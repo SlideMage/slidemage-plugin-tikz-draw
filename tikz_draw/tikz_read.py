@@ -14,6 +14,7 @@ from dataclasses import dataclass
 
 from .model import (ANCHORS, LINE_WIDTH_RE, THICKNESSES, TIPS, line_width, Arrow, BlockArrow, Drawing, Ellipse, Item,
                     Pin, Rect, Reveal, Style, Unknown, block_arrow_from)
+from .tikz_write import block_corners
 
 TO_MM = {"": 1.0, "mm": 1.0, "cm": 10.0, "in": 25.4, "bp": 25.4 / 72, "pt": 25.4 / 72.27}
 NUMBER = r"-?(?:\d+\.?\d*|\.\d+)"
@@ -24,6 +25,11 @@ RECT_RE = re.compile(r"(\([^()]*\))\s*rectangle\s*(\([^()]*\))\s*\Z")
 LET_ELLIPSE_RE = re.compile(r"let\s*\\p1\s*=\s*(\([^()]*\))\s*,\s*\\p2\s*=\s*(\([^()]*\))\s*in\s*"
                             r"\(\$\(\\p1\)!0?\.5!\(\\p2\)\$\)\s*ellipse\s*\[\s*x radius\s*=\s*"
                             r"\{abs\(\\x2-\\x1\)/2\}\s*,\s*y radius\s*=\s*\{abs\(\\y2-\\y1\)/2\}\s*\]\s*\Z")
+# The block arrow tikz_write writes for one with an end on a node (its corners: tikz_write.block_corners).
+LET_BLOCK_RE = re.compile(r"let\s*\\p1\s*=\s*(\([^()]*\))\s*,\s*\\p2\s*=\s*(\([^()]*\))\s*,\s*"
+                          r"\\n1\s*=\s*\{atan2\(\\y2-\\y1,\\x2-\\x1\)\}\s*,\s*"
+                          rf"\\n2\s*=\s*\{{min\(({NUMBER})mm,veclen\(\\x2-\\x1,\\y2-\\y1\)\)\}}\s*in\s*(.*)\Z")
+BLOCK_HALF_RE = re.compile(rf"\(\\n1\+90:({NUMBER})mm\)")
 ARROW_RE = re.compile(rf"{POINT}\s*--\s*{POINT}\s*\Z")
 # A line with an end on a named node: "(tdw1.south) -- (80,40)", "(a) -- (b.north east)".
 ENDS_RE = re.compile(r"(\([^()]*\))\s*--\s*(\([^()]*\))\s*\Z")
@@ -199,6 +205,16 @@ def _shape(command: str, reveal: Reveal | None, line: str) -> Item | None:
     if found is None:
         return None
     style = found[0]
+    if match := LET_BLOCK_RE.match(path):
+        first, second = _end(match.group(1)), _end(match.group(2))
+        halves = BLOCK_HALF_RE.findall(match.group(4))
+        if first is None or second is None or len(halves) != 3:
+            return None
+        shaft, head = 2 * float(halves[0]), 2 * float(halves[2])
+        if re.sub(r"\s+", "", match.group(4)) != re.sub(r"\s+", "", block_corners(shaft, head)):
+            return None
+        return BlockArrow(first[0], first[1], second[0], second[1], shaft, head, float(match.group(3)), style, reveal,
+                          line, pin1=first[2], pin2=second[2])
     if match := POLYGON_RE.match(path):
         points = [_point(match.groups(), 4 * k) for k in range(7)]
         found = block_arrow_from(points)

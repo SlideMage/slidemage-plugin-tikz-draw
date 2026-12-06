@@ -39,9 +39,11 @@ millimetres from the page's top-left corner, which you can edit by hand; the nex
   corner handle dropped on a word puts both its sides there (`(tdw1.south east)`), a side handle only that side
   (`(20,0 |- tdw1.south)`); an ellipse with a pinned side is written as a `let` path between its box's corners
   (calc). Dragging a handle frees only the sides it moves; moving the whole shape frees all. Pinned corners and sides
-  have a dot. The pin button, shown while a line, rectangle or ellipse is selected, or the P key turns pinning off
-  and on; holding Ctrl while dragging does the opposite for that drag (places the handle freely, or pins it while
-  pinning is off). Shift never pins.
+  have a dot. A block arrow's tail and point pin like a line's ends; it is then written as a `let` path from which
+  TikZ works out its corners (calc). The pin button, shown while a shape that can be pinned is selected, or the P key
+  turns pinning off and on; holding Ctrl while dragging does the opposite for that drag (places the handle freely, or
+  pins it while pinning is off). Shift never pins. While a fresh render's words are still being read, a note beside
+  the pointer says pinning has to wait.
   Needs SlideMage 1.2.2-beta.2 or later (the page's words).
 - **Drawing order:** later shapes lie on top of earlier ones. Move the selected shape with the order button: Bring
   forward (PgUp) or Send backward (PgDn) one step at a time, Bring to front (Shift+PgUp) or Send to back
