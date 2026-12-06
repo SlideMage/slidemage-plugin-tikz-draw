@@ -220,15 +220,19 @@ def test_a_rectangle_corner_and_an_ellipse_side_pinned_to_words_follow_them(rend
         start = text.index("stay")
         text = pins.wrap(text, start, start + 4, "tdw2")
         a, b = Pin("tdw1", "south east"), Pin("tdw2", "west")
-        return with_drawing(text, Drawing((Rect(10, 70, 0, 0, side_pins=(None, None, a, a)),
-                                           Ellipse(0, 50, 0, 5, side_pins=(None, None, b, None)))))
+        return with_drawing(text, Drawing((Rect(10, 70, 0, 0, side_pins=(None, None, a, a), text="Box"),
+                                           Ellipse(0, 50, 0, 5, side_pins=(None, None, b, None), text="Oval"))))
 
     def boxes_and_words(text):
         (drawings, words), = render(text)
         red = [d for d in drawings if d.get("color") and near(d["color"], RED)]
         assert len(red) == 2, red
         found = {w[4]: w for w in words}
-        return [tuple(v * MM for v in d["rect"]) for d in red], found["costs"], found["stay"]
+        boxes = [tuple(v * MM for v in d["rect"]) for d in red]
+        for name, (x0, y0, x1, y1) in zip(("Box", "Oval"), boxes):     # each text in the middle of its pinned shape
+            assert (found[name][0] + found[name][2]) / 2 * MM == pytest.approx((x0 + x1) / 2, abs=0.5), name
+            assert (found[name][1] + found[name][3]) / 2 * MM == pytest.approx((y0 + y1) / 2, abs=1.0), name
+        return boxes, found["costs"], found["stay"]
 
     text = slide("")
     assert "(10,70) rectangle (tdw1.south east)" in text and "\\p2 = (tdw2.west |- 0,55)" in text
@@ -288,3 +292,26 @@ def test_ends_pinned_to_points_of_other_shapes_land_on_them(render):
     points = [p for s in segments for p in s]
     for corner in BlockArrow(60, 40, 90, 40, 4, 10, 6).corners:           # between the rectangle and the ellipse
         assert min(math.dist(corner, p) for p in points) < 0.3, corner
+
+
+def test_dashes_and_text_in_shapes_compile_where_they_should(render):
+    """A dashed rectangle with a long text that wraps inside it, a densely dotted line, and an ellipse whose text sits
+    in its middle: the PDF has TikZ's dash patterns and the words inside their shapes."""
+    words = "Revenue grows while the costs stay flat across the year"
+    drawing = Drawing((Rect(20, 30, 60, 60, Style(dash="dashed"), text=words),
+                       Arrow(70, 40, 110, 40, Style(dash="densely dotted")),
+                       Ellipse(130, 45, 15, 10, text="Middle")))
+    (drawings, found), = render(with_drawing(SLIDE, drawing))
+    patterns = {tuple(round(float(v) * 72.27 / 72, 2) for v in d["dashes"].split("]")[0].strip("[ ").split())
+                for d in drawings if d.get("dashes") and d.get("color") and near(d["color"], RED)}
+    assert (3.0, 3.0) in patterns, patterns                    # dashed: 3pt on, 3pt off (the PDF has bp)
+    assert (0.8, 1.0) in patterns, patterns                    # densely dotted: a dot the line's width, 1pt off
+    inside = [w for w in found if w[4] in words.split()]
+    assert len(inside) == len(words.split())
+    assert all(22 / MM <= w[0] and w[2] <= 58 / MM for w in inside)                          # wrapped within the box
+    assert len({round(w[1]) for w in inside}) >= 2                                           # on more than one line
+    lines = sorted({round(w[1] * MM) for w in inside})
+    assert 30 < lines[0] and lines[-1] < 60
+    middle = next(w for w in found if w[4] == "Middle")
+    assert (middle[0] + middle[2]) / 2 * MM == pytest.approx(130, abs=0.5)
+    assert (middle[1] + middle[3]) / 2 * MM == pytest.approx(45, abs=1.0)

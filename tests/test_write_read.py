@@ -54,7 +54,7 @@ def test_spellings_and_units_are_read():
     assert read_line("\\draw (5,5) circle (2mm);") == Ellipse(5, 5, 2, 2)
     assert read_line("\\draw (5,5) ellipse [radius=3];") == Ellipse(5, 5, 3, 3)
     assert read_line("\\draw (5,5) ellipse [y radius=2, x radius=4];") == Ellipse(5, 5, 4, 2)
-    assert read_line("\\draw[dashed, blue!50, ->] (0,0)--(1,2);") == Arrow(0, 0, 1, 2, Style("blue!50", None, ("dashed",)),
+    assert read_line("\\draw[dashed, blue!50, ->] (0,0)--(1,2);") == Arrow(0, 0, 1, 2, Style("blue!50", dash="dashed"),
                                                                                   end="to")
     assert read_line("\\draw[line width=2pt] (0,0) rectangle (1,1);").style == Style(None, "line width=2pt")
     assert read_line("\\draw[line width = 0.8pt] (0,0) rectangle (1,1);").style == Style(None, "thick")

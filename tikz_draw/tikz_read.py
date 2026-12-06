@@ -12,9 +12,9 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, replace
 
-from .model import (ANCHORS, LINE_WIDTH_RE, THICKNESSES, TIPS, line_width, Arrow, BlockArrow, Drawing, Ellipse, Item,
+from .model import (ANCHORS, DASHES, LINE_WIDTH_RE, THICKNESSES, TIPS, line_width, Arrow, BlockArrow, Drawing, Ellipse, Item,
                     Pin, Rect, Reveal, Spot, Style, Unknown, block_arrow_from)
-from .tikz_write import block_corners
+from .tikz_write import block_corners, draw_command
 
 TO_MM = {"": 1.0, "mm": 1.0, "cm": 10.0, "in": 25.4, "bp": 25.4 / 72, "pt": 25.4 / 72.27}
 NUMBER = r"-?(?:\d+\.?\d*|\.\d+)"
@@ -143,7 +143,7 @@ def read_tip(option: str) -> tuple[str, str] | None:
 def _style(opts: list[str], arrow: bool) -> tuple[Style, tuple[str, str]] | None:
     """The Style of the options and the line's tips (start, end), ("none", "none") without any; None when they do not
     fit the kind (only a line may have tips, at most one tip option, tips the editor can show)."""
-    color = thickness = fill = opacity = opacity_text = rounded = None
+    color = thickness = fill = opacity = opacity_text = rounded = dash = None
     extra = []
     tips = [found for opt in opts if (found := read_tip(opt)) is not None]
     if len(tips) > 1 or (tips and (not arrow or "?" in tips[0])):
@@ -163,12 +163,14 @@ def _style(opts: list[str], arrow: bool) -> tuple[Style, tuple[str, str]] | None
             opacity, opacity_text = float(match.group(1)), opt
         elif rounded is None and (match := ROUNDED_RE.match(opt)) and float(match.group(1)) > 0:
             rounded = _mm(match.group(1), match.group(2))
+        elif dash is None and opt in DASHES:
+            dash = opt
         else:
             extra.append(opt)
     if opacity is not None and fill is None:
         extra.append(opacity_text)       # an opacity without a fill: kept as written, not shown
         opacity = None
-    style = Style(color, thickness, tuple(extra), fill, opacity, rounded)
+    style = Style(color, thickness, tuple(extra), fill, opacity, rounded, dash)
     return style, (tips[0] if tips else ("none", "none"))
 
 
@@ -226,6 +228,27 @@ def _corner(text: str):
     return first[0], first[2], second[1], second[2]
 
 
+# The node with a shape's text, at the end of its path (tikz_write.text_tail).
+TEXT_NODE_RE = re.compile(r"\s+\(\$[^$]*\$\)\s*node\s*\[[^\]]*\]\s*\{")
+
+
+def _text(path: str) -> tuple[str, str, str | None]:
+    """(the path without its text node, the node as written, the text) for a path ending in a shape's text node,
+    else (path, "", None). The text's braces must balance."""
+    for match in TEXT_NODE_RE.finditer(path):
+        rest = path[match.end():].rstrip()
+        if not rest.endswith("}"):
+            continue
+        text, depth = rest[:-1], 0
+        for ch in text:
+            depth += {"{": 1, "}": -1}.get(ch, 0)
+            if depth < 0:
+                break
+        if depth == 0:
+            return path[:match.start()], path[match.start():], text
+    return path, "", None
+
+
 def _named(path: str) -> tuple[str, str | None] | None:
     """The path without the coordinates that name a shape's points, and the name (None without); None when they are
     not written the editor's way."""
@@ -244,12 +267,25 @@ def _shape(command: str, reveal: Reveal | None, line: str) -> Item | None:
     if parts is None:
         return None
     opts, path = parts
+    path, tail, text = _text(path)
     named = _named(path)
     if named is None:
         return None
     path, name = named
     shape = _unnamed_shape(opts, path, reveal, line)
-    return replace(shape, name=name) if shape is not None and name is not None else shape
+    if shape is not None and name is not None:
+        shape = replace(shape, name=name)
+    if shape is not None and text is not None:
+        if not isinstance(shape, (Rect, Ellipse, BlockArrow)):
+            return None
+        shape = replace(shape, text=text)
+        if _squeezed(draw_command(shape)).find(_squeezed(tail)) < 0:
+            return None             # a node not where or how the editor writes it: kept as written
+    return shape
+
+
+def _squeezed(text: str) -> str:
+    return re.sub(r"\s+", "", text)
 
 
 def _unnamed_shape(opts: list[str], path: str, reveal: Reveal | None, line: str) -> Item | None:

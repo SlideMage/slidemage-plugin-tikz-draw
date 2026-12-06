@@ -55,6 +55,8 @@ def options(item: Item) -> list[str]:
         found.append(style.color)
     if style.thickness is not None:
         found.append(style.thickness)
+    if style.dash is not None:
+        found.append(style.dash)
     if style.fill is not None:
         found.append(f"fill={style.fill}")
         if style.fill_opacity is not None:
@@ -97,6 +99,55 @@ def corner(x: float, x_pin, y: float, y_pin) -> str:
     return f"({first} |- {second})"
 
 
+TEXT_MARGIN_MM = 2.0     # the text's width: the shape's, less this on each side
+MIN_TEXT_WIDTH_MM = 5.0
+TEX_SPECIALS = "%#&"       # escaped in a shape's text (a bare % would end the block's line)
+
+
+def text_to_tex(text: str) -> str:
+    """The text typed for a shape as the LaTeX it is written as: lines joined by "\\\\", a bare %, # or & escaped;
+    anything else (math, commands) as typed."""
+    lines = [re.sub(r"(?<!\\)([%#&])", r"\\\1", line.strip()) for line in text.strip().splitlines()]
+    return " \\\\ ".join(line for line in lines)
+
+
+def tex_to_text(tex: str) -> str:
+    """The text to edit for a shape's LaTeX: text_to_tex's inverse."""
+    return "\n".join(re.sub(r"\\([%#&])", r"\1", line.strip()) for line in tex.split("\\\\"))
+
+
+def text_width(item: Item) -> float | None:
+    """The width the text of a shape wraps at (mm), from where it is; None for a shape with a pinned side or end
+    (its size is TikZ's to work out), which then wraps only where the text has line breaks."""
+    if isinstance(item, (Rect, Ellipse)) and any(item.side_pins):
+        return None
+    if isinstance(item, BlockArrow) and (item.pin1 or item.pin2):
+        return None
+    if isinstance(item, Rect):
+        width = abs(item.x2 - item.x1) - 2 * TEXT_MARGIN_MM
+    elif isinstance(item, Ellipse):
+        width = 2 * item.rx * 0.7 - 2 * TEXT_MARGIN_MM          # the widest box inside the ellipse, about
+    else:
+        length = ((item.x2 - item.x1) ** 2 + (item.y2 - item.y1) ** 2) ** 0.5
+        width = length - item.head_length - 2 * TEXT_MARGIN_MM
+    return round(max(MIN_TEXT_WIDTH_MM, width), 1)
+
+
+def text_tail(item: Item, first: str, second: str) -> str:
+    """The node with the shape's text, centred between its points `first` and `second` (as the path writes them):
+    " ($(20,30)!0.5!(60,50)$) node[align=center, text width=36mm] {Text}"; "" without text. A see-through fill
+    would make the text see-through too: it keeps text opacity=1."""
+    if not getattr(item, "text", None):
+        return ""
+    opts = ["align=center"]
+    width = text_width(item)
+    if width is not None:
+        opts.append(f"text width={fmt(width)}mm")
+    if item.style.fill_opacity is not None:
+        opts.append("text opacity=1")
+    return f" ($ {first}!0.5!{second} $) node[{', '.join(opts)}] {{{item.text}}}".replace("$ (", "$(").replace(") $", ")$")
+
+
 def draw_command(item: Item) -> str:
     """The shape's \\draw command, without a reveal wrapper."""
     opts = options(item)
@@ -105,17 +156,19 @@ def draw_command(item: Item) -> str:
     a, b = (f" coordinate ({item.name}-a)", f" coordinate ({item.name}-b)") if item.name else ("", "")
     if isinstance(item, Rect):
         p = item.side_pins
-        path = f"{corner(item.x1, p[0], item.y1, p[1])}{a} rectangle {corner(item.x2, p[2], item.y2, p[3])}{b}"
+        first, second = corner(item.x1, p[0], item.y1, p[1]), corner(item.x2, p[2], item.y2, p[3])
+        path = f"{first}{a} rectangle {second}{b}" + text_tail(item, first, second)
     elif isinstance(item, Ellipse) and any(item.side_pins):
         # A side on a node: the box's corners as points, the ellipse in their middle (calc, which SlideMage loads).
         (left, top, right, bottom), p = item.box, item.side_pins
         named = f"(\\p1){a} (\\p2){b} " if a else ""
         path = (f"let \\p1 = {corner(left, p[0], top, p[1])}, \\p2 = {corner(right, p[2], bottom, p[3])} in "
-                f"{named}{ELLIPSE_BETWEEN}")
+                f"{named}{ELLIPSE_BETWEEN}" + text_tail(item, "(\\p1)", "(\\p2)"))
     elif isinstance(item, Ellipse):
         left, top, right, bottom = item.box
         named = f"({fmt(left)},{fmt(top)}){a} ({fmt(right)},{fmt(bottom)}){b} " if a else ""
-        path = f"{named}({fmt(item.cx)},{fmt(item.cy)}) ellipse [x radius={fmt(item.rx)}, y radius={fmt(item.ry)}]"
+        path = (f"{named}({fmt(item.cx)},{fmt(item.cy)}) ellipse [x radius={fmt(item.rx)}, y radius={fmt(item.ry)}]"
+                + text_tail(item, f"({fmt(left)},{fmt(top)})", f"({fmt(right)},{fmt(bottom)})"))
     elif isinstance(item, Arrow):
         first = item.pin1.ref() if item.pin1 else f"({fmt(item.x1)},{fmt(item.y1)})"
         second = item.pin2.ref() if item.pin2 else f"({fmt(item.x2)},{fmt(item.y2)})"
@@ -124,10 +177,11 @@ def draw_command(item: Item) -> str:
         first = item.pin1.ref() if item.pin1 else f"({fmt(item.x1)},{fmt(item.y1)})"
         second = item.pin2.ref() if item.pin2 else f"({fmt(item.x2)},{fmt(item.y2)})"
         path = block_between(first, second, item.shaft, item.head, item.head_length,
-                             f"(\\p1){a} (\\p2){b} " if a else "")
+                             f"(\\p1){a} (\\p2){b} " if a else "") + text_tail(item, "(\\p1)", "(\\p2)")
     elif isinstance(item, BlockArrow):
         named = f"({fmt(item.x1)},{fmt(item.y1)}){a} ({fmt(item.x2)},{fmt(item.y2)}){b} " if a else ""
-        path = named + " -- ".join(f"({fmt(x)},{fmt(y)})" for x, y in item.corners) + " -- cycle"
+        path = (named + " -- ".join(f"({fmt(x)},{fmt(y)})" for x, y in item.corners) + " -- cycle"
+                + text_tail(item, f"({fmt(item.x1)},{fmt(item.y1)})", f"({fmt(item.x2)},{fmt(item.y2)})"))
     else:
         raise TypeError(f"not a shape: {item!r}")
     return f"{head} {path};"
