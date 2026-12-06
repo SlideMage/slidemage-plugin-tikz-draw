@@ -33,7 +33,7 @@ from PySide6.QtWidgets import (QColorDialog, QFrame, QGridLayout, QHBoxLayout, Q
                                QVBoxLayout, QWidget, QWidgetAction)
 
 from . import geometry as g, pins
-from .model import (DEFAULT_COLOR, DEFAULT_THICKNESS, FILLED, MENU_THICKNESSES, ROUNDED, TIP_LABELS, TIPS, Arrow,
+from .model import (DEFAULT_COLOR, DEFAULT_THICKNESS, NEW_THICKNESS, FILLED, MENU_THICKNESSES, ROUNDED, TIP_LABELS, TIPS, Arrow,
                     BlockArrow, Drawing, Ellipse, Pin, Rect, Style, is_shape, line_width, reveal_for, width_pt)
 from .tips import tip_shape
 from .source_block import BlockError, drawing_of, with_drawing
@@ -312,7 +312,7 @@ class DrawOverlay(QWidget):
         self.pin_boxes: dict[str, tuple[float, float, float, float]] = {}   # node name -> its box on the page, mm
         self._pins_slide = None                 # the slide pin_boxes belong to
         self._held: tuple | None = None         # (slide, selected) while the Preview shows no page between renders
-        self.style = Style()                    # the colour and thickness new shapes get
+        self.style = Style(thickness=NEW_THICKNESS)    # the colour and thickness new shapes get
         self.tips: tuple[str, str] = NO_TIPS      # the tips (start, end) new lines get
         self._build_palette()
         self._stop = context.on_page_changed(self._page_changed)

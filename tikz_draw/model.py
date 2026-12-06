@@ -14,7 +14,8 @@ from dataclasses import dataclass, field, replace
 from typing import Union
 
 DEFAULT_COLOR = "c_custom_red"
-DEFAULT_THICKNESS = "thick"
+DEFAULT_THICKNESS = "thick"     # the picture's: a shape without a thickness of its own (written before 1 pt)
+NEW_THICKNESS = "line width=1pt"   # what a new shape gets (user, 2026-12-06), one of the menu's steps
 # TikZ's named line widths and their widths in pt; the menu offers MENU_THICKNESSES (0 to 2 pt in half points, user,
 # 2026-12-06), any number as "line width=Npt".
 WIDTH_PT = {"ultra thin": 0.1, "very thin": 0.2, "thin": 0.4, "semithick": 0.6, "thick": 0.8, "very thick": 1.2,

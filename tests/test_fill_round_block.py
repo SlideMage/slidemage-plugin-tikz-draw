@@ -84,15 +84,15 @@ def test_fill_transparency_and_rounding_from_the_menus(overlay):
     assert labels[0] == "No fill" and "Transparency" in labels and "50 %" in labels
     assert not next(a for a in menu.actions() if a.text() == "50 %").isEnabled()     # nothing to see through yet
     next(a for a in menu.actions() if a.toolTip() == "c_secondary_blue").trigger()
-    assert "\\draw[fill=c_secondary_blue] (20,30) rectangle (60,50);" in host.text
+    assert "\\draw[line width=1pt, fill=c_secondary_blue] (20,30) rectangle (60,50);" in host.text
     next(a for a in widget.fill_menu().actions() if a.text() == "50 %").trigger()
-    assert "[fill=c_secondary_blue, fill opacity=0.5]" in host.text
+    assert "[line width=1pt, fill=c_secondary_blue, fill opacity=0.5]" in host.text
     next(a for a in widget.round_menu().actions() if a.text() == "Rounded, 2 mm").trigger()
-    assert "[fill=c_secondary_blue, fill opacity=0.5, rounded corners=2mm]" in host.text
+    assert "[line width=1pt, fill=c_secondary_blue, fill opacity=0.5, rounded corners=2mm]" in host.text
     widget.set_fill("3366CC", custom=True)
     assert "\\definecolor{tdraw-3366CC}{HTML}{3366CC}" in host.text and "fill=tdraw-3366CC" in host.text
     widget.set_fill(None)
-    assert "\\draw[rounded corners=2mm] (20,30) rectangle (60,50);" in host.text
+    assert "\\draw[line width=1pt, rounded corners=2mm] (20,30) rectangle (60,50);" in host.text
 
 
 def test_new_shapes_take_only_what_they_can_show(overlay):
@@ -107,9 +107,9 @@ def test_new_shapes_take_only_what_they_can_show(overlay):
     widget.set_tool("block")
     drag(widget, px(10, 60), px(40, 60))
     shapes = [s for _, s in drawing_of(host.text).shapes]
-    assert shapes[0].style == Style(fill="black")                       # an ellipse has no corners
-    assert shapes[1] == Arrow(10, 40, 30, 40)                           # a line has no fill
-    assert shapes[2] == BlockArrow(10, 60, 40, 60, style=Style(fill="black", rounded=3))
+    assert shapes[0].style == Style(thickness="line width=1pt", fill="black")                       # an ellipse has no corners
+    assert shapes[1] == Arrow(10, 40, 30, 40, Style(thickness="line width=1pt"))                           # a line has no fill
+    assert shapes[2] == BlockArrow(10, 60, 40, 60, style=Style(thickness="line width=1pt", fill="black", rounded=3))
 
 
 def test_a_block_arrow_is_drawn_resized_and_has_the_right_buttons(overlay):
@@ -119,11 +119,11 @@ def test_a_block_arrow_is_drawn_resized_and_has_the_right_buttons(overlay):
     assert widget.fill_button.isVisibleTo(widget) and widget.round_button.isVisibleTo(widget)
     assert not widget.tip_button.isVisibleTo(widget)
     QTest.mouseClick(widget, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, px(20, 20))
-    assert drawing_of(host.text).items == (BlockArrow(20, 20, 50, 20),)     # a click: 30 mm long
+    assert drawing_of(host.text).items == (BlockArrow(20, 20, 50, 20, style=Style(thickness="line width=1pt")),)     # a click: 30 mm long
     widget.set_tool("select")
     widget.selected = 0
     drag(widget, px(42, 12), px(40, 10))                                    # the head's corner
-    assert drawing_of(host.text).items == (BlockArrow(20, 20, 50, 20, 8, 20, 10),)
+    assert drawing_of(host.text).items == (BlockArrow(20, 20, 50, 20, 8, 20, 10, Style(thickness="line width=1pt")),)
     for kind_tool, fill, rounded in (("ellipse", True, False), ("line", False, False), ("rect", True, True)):
         widget.set_tool(kind_tool)
         assert widget.fill_button.isVisibleTo(widget) is fill, kind_tool

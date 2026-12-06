@@ -141,11 +141,11 @@ def test_new_lines_have_no_tips_until_the_menu_gives_them(drawn):
     widget.selected = None
     widget.set_tool("line")
     drag(widget, px(20, 70), px(60, 70))
-    assert "\\draw (20,70) -- (60,70);" in host.text
+    assert "\\draw[line width=1pt] (20,70) -- (60,70);" in host.text
     widget.set_tip(end="Triangle")
     widget.set_tool("line")
     drag(widget, px(20, 80), px(60, 80))
-    assert "\\draw[-{Triangle}] (20,80) -- (60,80);" in host.text
+    assert "\\draw[-{Triangle}, line width=1pt] (20,80) -- (60,80);" in host.text
 
 
 def test_the_tip_button_shows_only_where_a_tip_can_go(drawn):

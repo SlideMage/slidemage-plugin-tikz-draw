@@ -18,7 +18,7 @@ millimetres from the page's top-left corner, which you can edit by hand; the nex
   the shape's TikZ line (with the colour definition of a custom colour), so it also pastes into the Source view, and
   TikZ lines copied from there paste as shapes. Pasted on the same slide, a copy lands 5 mm right of and below the
   original and keeps its reveal steps; on another slide it lands in the same place and shows on every step.
-- **Style:** SlideMage's marker red and `thick` (0.8 pt) by default, no fill. Pick another colour (red, black, any of
+- **Style:** SlideMage's marker red, 1 pt and no fill for new shapes (shapes written before keep the picture's `thick`, 0.8 pt). Pick another colour (red, black, any of
   the deck's theme colours, or a custom colour) and another thickness (0, 0.5, 1, 1.5 or 2 pt, shown as lines of that width, or any number
   of points under Other…; 0 pt is TikZ's thinnest line) per shape; the menus tick the current choice, and new shapes take
   the last style you picked. A shape stays selected after a change, for the next one.

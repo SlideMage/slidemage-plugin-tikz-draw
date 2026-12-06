@@ -38,6 +38,8 @@ class Button(QtWidgets.QToolButton):
         self.active = on
 
 
+NEW = Style(thickness="line width=1pt")      # what a new shape gets
+
 class Host:
     def __init__(self, text):
         self.text, self.messages, self.edits = text, [], 0
@@ -114,17 +116,17 @@ def test_drawing_a_rectangle_writes_it_into_the_slide(overlay):
     widget, host = overlay
     widget.set_tool("rect")
     drag(widget, px(20, 30), px(60.2, 50.1))          # snapped to 0.5 mm
-    assert "\t\t\\draw (20,30) rectangle (60,50);" in host.text and host.edits == 1
-    assert drawing_of(host.text).items == (Rect(20, 30, 60, 50),) and widget.selected == 0
+    assert "\t\t\\draw[line width=1pt] (20,30) rectangle (60,50);" in host.text and host.edits == 1
+    assert drawing_of(host.text).items == (Rect(20, 30, 60, 50, NEW),) and widget.selected == 0
 
 
 def test_a_click_makes_a_default_shape_and_shift_a_circle(overlay):
     widget, host = overlay
     widget.set_tool("ellipse")
     QTest.mouseClick(widget, LEFT, Qt.KeyboardModifier.NoModifier, px(20, 20))
-    assert drawing_of(host.text).items == (Ellipse(35, 27.5, 15, 7.5),)
+    assert drawing_of(host.text).items == (Ellipse(35, 27.5, 15, 7.5, NEW),)
     drag(widget, px(100, 20), px(120, 30), Qt.KeyboardModifier.ShiftModifier)
-    assert drawing_of(host.text).items[1] == Ellipse(110, 30, 10, 10)
+    assert drawing_of(host.text).items[1] == Ellipse(110, 30, 10, 10, NEW)
 
 
 def test_select_move_resize_nudge_restyle_and_delete(overlay):
@@ -133,11 +135,11 @@ def test_select_move_resize_nudge_restyle_and_delete(overlay):
     drag(widget, px(20, 30), px(60, 50))
     widget.set_tool("select")
     drag(widget, px(20, 35), px(25, 35))              # the left edge, away from its handle: move 5 mm right
-    assert drawing_of(host.text).items == (Rect(25, 30, 65, 50),) and widget.selected == 0
+    assert drawing_of(host.text).items == (Rect(25, 30, 65, 50, NEW),) and widget.selected == 0
     drag(widget, px(65, 50), px(75, 55))              # the south-east handle
-    assert drawing_of(host.text).items == (Rect(25, 30, 75, 55),)
+    assert drawing_of(host.text).items == (Rect(25, 30, 75, 55, NEW),)
     QTest.keyClick(widget, Qt.Key.Key_Left, Qt.KeyboardModifier.ShiftModifier)
-    assert drawing_of(host.text).items == (Rect(20, 30, 70, 55),)
+    assert drawing_of(host.text).items == (Rect(20, 30, 70, 55, NEW),)
     widget.set_thickness("very thick")
     widget.set_color("black")
     assert [b.text() for b in widget.step_buttons] == ["1"]        # a one-page render: one step
@@ -181,7 +183,7 @@ def test_what_the_image_shows_is_not_painted_again(qapp):
     assert not widget._shown_by_image(shape)          # not rendered yet: a ghost
     widget._page_changed(page(rendered=host.text))
     assert widget._shown_by_image(widget.drawing.items[0])
-    assert widget._shown_by_image(Rect(20, 30, 60, 50)) and not widget._shown_by_image(Rect(20, 30, 60, 50, Style("black")))
+    assert widget._shown_by_image(Rect(20, 30, 60, 50, NEW)) and not widget._shown_by_image(Rect(20, 30, 60, 50))
     widget.close()
 
 
@@ -205,8 +207,8 @@ def test_the_colour_menu_offers_the_deck_colours_and_ticks_the_current_one(qapp)
 
 def test_the_width_menu_shows_points_ticks_the_current_and_takes_any_number(overlay, monkeypatch):
     widget, host = overlay
-    assert [a.text() for a in widget.width_menu().actions() if a.text()] == ["0 pt", "0.5 pt", "0.8 pt", "1 pt", "1.5 pt", "2 pt", "Other…"]
-    assert checked(widget.width_menu()) == ["0.8 pt"]
+    assert [a.text() for a in widget.width_menu().actions() if a.text()] == ["0 pt", "0.5 pt", "1 pt", "1.5 pt", "2 pt", "Other…"]
+    assert checked(widget.width_menu()) == ["1 pt"]
     monkeypatch.setattr(QtWidgets.QInputDialog, "getDouble", staticmethod(lambda *a, **k: (2.5, True)))
     widget._other_width()
     assert widget.style.thickness == "line width=2.5pt" and checked(widget.width_menu()) == ["2.5 pt"]
@@ -237,19 +239,19 @@ def test_step_buttons_show_and_hide_the_shape_per_step(qapp):
         drag(widget, px(20, 35), px(20, 35))                        # select it
         assert [b.isChecked() for b in widget.step_buttons] == [True] * 4 and widget.step_buttons[1].font().bold()
         click(1)                                                    # hidden on step 1: from step 2 on
-        assert line() == "\\deckrevealfinal[2]{\\draw (20,30) rectangle (60,50);}"
+        assert line() == "\\deckrevealfinal[2]{\\draw[line width=1pt] (20,30) rectangle (60,50);}"
         click(4)                                                    # hidden on the last step: instructor only
-        assert line() == "\\deckonly<2-3>[instructor]{\\draw (20,30) rectangle (60,50);}"
+        assert line() == "\\deckonly<2-3>[instructor]{\\draw[line width=1pt] (20,30) rectangle (60,50);}"
         click(4, 2, 1)                                              # steps 1, 3 and 4
-        assert line() == "\\deckrevealfinal[1,3]{\\draw (20,30) rectangle (60,50);}"
+        assert line() == "\\deckrevealfinal[1,3]{\\draw[line width=1pt] (20,30) rectangle (60,50);}"
         assert [b.isChecked() for b in widget.step_buttons] == [True, False, True, True]
         click(1, 3)
-        assert line() == "\\deckrevealfinal[4]{\\draw (20,30) rectangle (60,50);}"
+        assert line() == "\\deckrevealfinal[4]{\\draw[line width=1pt] (20,30) rectangle (60,50);}"
         click(4)                                                    # the only step left cannot be hidden
-        assert line() == "\\deckrevealfinal[4]{\\draw (20,30) rectangle (60,50);}"
+        assert line() == "\\deckrevealfinal[4]{\\draw[line width=1pt] (20,30) rectangle (60,50);}"
         assert widget.step_buttons[3].isChecked()
         click(1, 2, 3)
-        assert line() == "\\draw (20,30) rectangle (60,50);"         # every step: no wrapper
+        assert line() == "\\draw[line width=1pt] (20,30) rectangle (60,50);"     # every step: no wrapper
     finally:
         widget.close()
         widget.deleteLater()
