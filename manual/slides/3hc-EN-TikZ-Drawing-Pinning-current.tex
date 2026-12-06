@@ -1,0 +1,34 @@
+%% Included in decks: slidemage-manual
+%%
+
+% TikZ drawing plugin, manual slide 3 of 3 (2026-12-06): pinning ends and corners to words and to other shapes.
+\setSlideVersion{1-0-0+}
+\begin{standardframe}{TikZ drawing: arrows that follow}
+	\small
+	\begin{columns}[T,onlytextwidth]
+		\begin{column}{0.49\linewidth}
+			\shrinklists{1}
+			\textbf{Pinned to a word}
+			\begin{itemize}
+				\item Drag a line's end onto a word: the word is outlined, and dropping the end there pins it
+				\item The word is wrapped in \SMCmd{SMTikzword}, so the arrow follows it when the text reflows
+				\item Corners and sides of rectangles and ellipses, and a block arrow's ends, pin the same way
+				\item A pinned end has a dot; drag it off, or move the whole shape, to free it
+				\item A line pinned to a word that appears on a later step appears with it
+			\end{itemize}
+		\end{column}
+		\begin{column}{0.47\linewidth}
+			\shrinklists{1}
+			\textbf{Pinned to another shape}
+			\begin{itemize}
+				\item While you drag an end, the other shapes' corners, side middles and ends show as rings
+				\item Drop the end on one: it follows when that shape moves or is resized
+			\end{itemize}
+			\textbf{Turning it off}
+			\begin{itemize}
+				\item The pin button or P turns pinning off and on
+				\item Ctrl while dragging does the opposite for that drag; Shift never pins
+			\end{itemize}
+		\end{column}
+	\end{columns}
+\end{standardframe}
