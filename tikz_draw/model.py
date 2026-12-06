@@ -14,12 +14,14 @@ from dataclasses import dataclass, field, replace
 from typing import Union
 
 DEFAULT_COLOR = "c_custom_red"
-DEFAULT_THICKNESS = "thick"
-# TikZ's named line widths and their widths in pt; the menu offers MENU_THICKNESSES, any number as "line width=Npt".
+DEFAULT_THICKNESS = "thick"     # the picture's: a shape without a thickness of its own (written before 1 pt)
+NEW_THICKNESS = "line width=1pt"   # what a new shape gets (user, 2026-12-06), one of the menu's steps
+# TikZ's named line widths and their widths in pt; the menu offers MENU_THICKNESSES (0 to 2 pt in half points, user,
+# 2026-12-06), any number as "line width=Npt".
 WIDTH_PT = {"ultra thin": 0.1, "very thin": 0.2, "thin": 0.4, "semithick": 0.6, "thick": 0.8, "very thick": 1.2,
             "ultra thick": 1.6}
 THICKNESSES = tuple(WIDTH_PT)
-MENU_THICKNESSES = ("thin", "thick", "very thick", "ultra thick")
+MENU_THICKNESSES = ("line width=0pt", "line width=0.5pt", "line width=1pt", "line width=1.5pt", "line width=2pt")
 LINE_WIDTH_RE = re.compile(r"line width\s*=\s*(\d+(?:\.\d+)?|\.\d+)\s*pt")
 
 
@@ -41,10 +43,10 @@ def width_pt(thickness: str | None) -> float:
 # Arrow tips, as TikZ names them (arrows.meta, which SlideMage's preamble loads): "to" is TikZ's own "->", "none" no
 # tip. Each end of a line has its own. A new line has none (user, 2026-12-05); the menu offers Stealth first, the tip
 # the IA2 deck's arrows use most.
-TIPS = ("Stealth", "to", "Latex", "Triangle", "Kite", "none")
+TIPS = ("Stealth", "to", "Latex", "Triangle", "Kite", "Circle", "Bar", "none")
 DEFAULT_TIP = "none"
 TIP_LABELS = {"to": "TikZ default (to)", "Stealth": "Stealth", "Latex": "Latex", "Triangle": "Triangle",
-              "Kite": "Kite", "none": "No tip (a line)"}
+              "Kite": "Kite", "Circle": "Filled circle", "Bar": "Bar across the line", "none": "No tip (a line)"}
 
 
 # What may wrap a shape; the editor writes \deckrevealfinal (shown on the last step) and \deckonly (hidden there).
@@ -150,8 +152,15 @@ def reveal_for(steps: set[int], last: int, keep: Reveal | None = None) -> Reveal
     return Reveal(tuple((a, b) for a, b in runs), "deckonly")
 
 
+NO_SIDE_PINS = (None, None, None, None)
+
+
 @dataclass(frozen=True)
 class Rect:
+    """A rectangle between corners (x1, y1) and (x2, y2). `side_pins` (left, top, right, bottom) pins a side to a
+    node: x1, y1, x2, y2 are then the left, top, right and bottom sides, and a pinned one is only where the editor
+    last showed it (not compared, not written)."""
+
     x1: float
     y1: float
     x2: float
@@ -159,6 +168,24 @@ class Rect:
     style: Style = field(default_factory=Style)
     reveal: Reveal | None = None
     line: str | None = field(default=None, compare=False)    # as read; written back while it still reads as this
+    side_pins: tuple = NO_SIDE_PINS
+    name: str | None = None       # set while another shape's end is pinned to one of its points: "tds1"
+
+    def _sides(self) -> tuple[float, float, float, float]:
+        return self.x1, self.y1, self.x2, self.y2
+
+    def _key(self) -> tuple:
+        free = tuple(None if pin is not None else value for value, pin in zip(self._sides(), self.side_pins))
+        return free, self.style, self.reveal, self.side_pins, self.name
+
+    def __eq__(self, other) -> bool:
+        """Equal when written alike: a pinned side's place does not count, a free side's does."""
+        if type(other) is not type(self):
+            return NotImplemented
+        return self._key() == other._key()
+
+    def __hash__(self) -> int:
+        return hash((self.style, self.reveal, self.side_pins, self.name))
 
     @property
     def box(self) -> tuple[float, float, float, float]:
@@ -168,6 +195,9 @@ class Rect:
 
 @dataclass(frozen=True)
 class Ellipse:
+    """An ellipse around (cx, cy). `side_pins` (left, top, right, bottom) pins a side of its box to a node; a pinned
+    side is only where the editor last showed it (not compared, not written)."""
+
     cx: float
     cy: float
     rx: float
@@ -175,49 +205,187 @@ class Ellipse:
     style: Style = field(default_factory=Style)
     reveal: Reveal | None = None
     line: str | None = field(default=None, compare=False)    # as read; written back while it still reads as this
+    side_pins: tuple = NO_SIDE_PINS
+    name: str | None = None       # set while another shape's end is pinned to one of its points: "tds1"
+
+    def _sides(self) -> tuple[float, float, float, float]:
+        return self.box
+
+    def _key(self) -> tuple:
+        free = tuple(None if pin is not None else value for value, pin in zip(self._sides(), self.side_pins))
+        return free, self.style, self.reveal, self.side_pins, self.name
+
+    def __eq__(self, other) -> bool:
+        """Equal when written alike: a pinned side's place does not count, a free side's does."""
+        if type(other) is not type(self):
+            return NotImplemented
+        return self._key() == other._key()
+
+    def __hash__(self) -> int:
+        return hash((self.style, self.reveal, self.side_pins, self.name))
 
     @property
     def box(self) -> tuple[float, float, float, float]:
         return self.cx - self.rx, self.cy - self.ry, self.cx + self.rx, self.cy + self.ry
 
 
+# Where on a named node an arrow end may sit: TikZ's compass anchors and "center". An end pinned to a node with no
+# anchor ("(tdw1)") meets the node's border, as TikZ draws it.
+ANCHORS = ("north", "south", "east", "west", "north east", "north west", "south east", "south west", "center")
+NAME_RE = re.compile(r"[A-Za-z][\w-]*\Z")
+
+
+@dataclass(frozen=True)
+class Pin:
+    """An arrow end pinned to a named node: a word the plugin wrapped in \\SMTikzword{name}{...}, or any node the
+    author named. It follows the word when the text reflows."""
+
+    name: str
+    anchor: str | None = None
+
+    def __post_init__(self) -> None:
+        if not NAME_RE.match(self.name):
+            raise ValueError(f"not a node name the editor writes: {self.name!r}")
+        if self.anchor is not None and self.anchor not in ANCHORS:
+            raise ValueError(f"unknown anchor {self.anchor!r}")
+
+    def ref(self) -> str:
+        """The end as TikZ writes it: "(tdw1.south)", "(tdw1)"."""
+        return f"({self.inner()})"
+
+    def inner(self) -> str:
+        """The node without parentheses, as in "(tdw1.east |- 0,30)": "tdw1.east", "tdw1"."""
+        return f"{self.name}.{self.anchor}" if self.anchor else self.name
+
+
+SPOT_NAME_RE = re.compile(r"tds\d+\Z")
+SPOT_CODES = ("a", "m", "b")
+
+
+@dataclass(frozen=True)
+class Spot:
+    """A line's or block arrow's end pinned to a point of another shape: the shape named `name` ("tds1") writes its
+    two points as the coordinates (tds1-a) and (tds1-b) (a box's first and second corner, a line's start and end),
+    and the point takes its x from `x` and its y from `y`: "a", "b", or "m" halfway between them. A box has nine
+    such points (corners, middles of the sides, centre), a line or block arrow three (its ends and its middle)."""
+
+    name: str
+    x: str
+    y: str
+
+    def __post_init__(self) -> None:
+        if not SPOT_NAME_RE.match(self.name) or self.x not in SPOT_CODES or self.y not in SPOT_CODES:
+            raise ValueError(f"not a shape point: {self!r}")
+
+    def ref(self) -> str:
+        """As TikZ writes it: "(tds1-a)", "(tds1-a |- tds1-b)" (x of a, y of b), "($(tds1-a)!0.5!(tds1-b |- tds1-a)$)"
+        (the middle of the side through a)."""
+        if "m" not in (self.x, self.y):
+            return f"({self._point(self.x, self.y)})"
+        first = self._point(*("a" if c == "m" else c for c in (self.x, self.y)))
+        second = self._point(*("b" if c == "m" else c for c in (self.x, self.y)))
+        return f"($({first})!0.5!({second})$)"
+
+    def _point(self, x: str, y: str) -> str:
+        return f"{self.name}-{x}" if x == y else f"{self.name}-{x} |- {self.name}-{y}"
+
+    def point(self, a: tuple[float, float], b: tuple[float, float]) -> tuple[float, float]:
+        """The point (mm), given the shape's points a and b."""
+        def pick(code: str, k: int) -> float:
+            return a[k] if code == "a" else b[k] if code == "b" else (a[k] + b[k]) / 2
+        return pick(self.x, 0), pick(self.y, 1)
+
+
 @dataclass(frozen=True)
 class Arrow:
-    x1: float
-    y1: float
-    x2: float
-    y2: float
+    """A line from (x1, y1) to (x2, y2). An end with a pin (`pin1` at the start, `pin2` at the end) is written as the
+    node, and its coordinates are only where the editor last showed it (not compared, not written)."""
+
+    x1: float = field(compare=False)
+    y1: float = field(compare=False)
+    x2: float = field(compare=False)
+    y2: float = field(compare=False)
     style: Style = field(default_factory=Style)
     reveal: Reveal | None = None
     line: str | None = field(default=None, compare=False)    # as read; written back while it still reads as this
     start: str = DEFAULT_TIP    # the tip at (x1, y1), one of TIPS
     end: str = DEFAULT_TIP      # the tip at (x2, y2)
+    pin1: "Pin | Spot | None" = None     # the start pinned to a node or to a point of another shape
+    pin2: "Pin | Spot | None" = None     # the end pinned to a node or to a point of another shape
+    name: str | None = None       # set while another shape's end is pinned to one of its points: "tds1"
 
     def __post_init__(self) -> None:
         for tip in (self.start, self.end):
             if tip not in TIPS:
                 raise ValueError(f"unknown arrow tip {tip!r}")
 
+    def __eq__(self, other) -> bool:
+        """Equal when written alike: a pinned end's coordinates do not count, a free end's do."""
+        if not isinstance(other, Arrow):
+            return NotImplemented
+        free = [(p is None, c) for p, c in ((self.pin1, (self.x1, self.y1)), (self.pin2, (self.x2, self.y2)))]
+        other_free = [(p is None, c) for p, c in ((other.pin1, (other.x1, other.y1)),
+                                                  (other.pin2, (other.x2, other.y2)))]
+        mine = [c if is_free else None for is_free, c in free]
+        theirs = [c if is_free else None for is_free, c in other_free]
+        return mine == theirs and (self.style, self.reveal, self.start, self.end, self.pin1, self.pin2, self.name) == \
+            (other.style, other.reveal, other.start, other.end, other.pin1, other.pin2, other.name)
+
+    def __hash__(self) -> int:
+        return hash((self.style, self.reveal, self.start, self.end, self.pin1, self.pin2, self.name))
+
+    @property
+    def pins(self) -> tuple["Pin | None", "Pin | None"]:
+        return self.pin1, self.pin2
+
     @property
     def box(self) -> tuple[float, float, float, float]:
         return min(self.x1, self.x2), min(self.y1, self.y2), max(self.x1, self.x2), max(self.y1, self.y2)
 
 
+def _free_ends(shape) -> list:
+    """The coordinates of a line's or block arrow's ends that are not pinned (None for a pinned one)."""
+    return [None if pin is not None else at
+            for pin, at in ((shape.pin1, (shape.x1, shape.y1)), (shape.pin2, (shape.x2, shape.y2)))]
+
+
+def _block_key(shape) -> tuple:
+    return shape.shaft, shape.head, shape.head_length, shape.style, shape.reveal, shape.pin1, shape.pin2, shape.name
+
+
 @dataclass(frozen=True)
 class BlockArrow:
     """A broad arrow drawn as one outline that can be filled: a shaft `shaft` mm wide from (x1, y1) and a head
-    `head` mm wide and `head_length` mm long whose point is (x2, y2). Written as a closed path of its seven corners."""
+    `head` mm wide and `head_length` mm long whose point is (x2, y2). Written as a closed path of its seven corners;
+    with an end pinned to a node (`pin1` the tail, `pin2` the point) as a "let" path that works them out from the
+    ends, whose pinned coordinates are only where the editor last showed them (not compared, not written)."""
 
-    x1: float
-    y1: float
-    x2: float
-    y2: float
+    x1: float = field(compare=False)
+    y1: float = field(compare=False)
+    x2: float = field(compare=False)
+    y2: float = field(compare=False)
     shaft: float = 8.0
     head: float = 16.0
     head_length: float = 8.0
     style: Style = field(default_factory=Style)
     reveal: Reveal | None = None
     line: str | None = field(default=None, compare=False)    # as read; written back while it still reads as this
+    pin1: "Pin | Spot | None" = None     # the tail pinned to a node or to a point of another shape
+    pin2: "Pin | Spot | None" = None     # the point pinned to a node or to a point of another shape
+    name: str | None = None       # set while another shape's end is pinned to one of its points: "tds1"
+
+    def __eq__(self, other) -> bool:
+        """Equal when written alike: a pinned end's coordinates do not count, a free end's do."""
+        if not isinstance(other, BlockArrow):
+            return NotImplemented
+        return _free_ends(self) == _free_ends(other) and _block_key(self) == _block_key(other)
+
+    def __hash__(self) -> int:
+        return hash(_block_key(self))
+
+    @property
+    def pins(self) -> tuple["Pin | None", "Pin | None"]:
+        return self.pin1, self.pin2
 
     @property
     def corners(self) -> list[tuple[float, float]]:

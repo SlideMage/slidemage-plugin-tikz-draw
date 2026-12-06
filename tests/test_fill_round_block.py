@@ -4,10 +4,12 @@
 the palette's menus."""
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 
 from tikz_draw import geometry as g
-from tikz_draw.model import Arrow, BlockArrow, Ellipse, Rect, Style, Unknown, block_arrow_from
+from tikz_draw.model import Arrow, BlockArrow, Ellipse, Pin, Rect, Style, Unknown, block_arrow_from
 from tikz_draw.tikz_read import read_line
 from tikz_draw.tikz_write import write_line
 
@@ -83,16 +85,16 @@ def test_fill_transparency_and_rounding_from_the_menus(overlay):
     labels = [a.text() for a in menu.actions() if a.text()]
     assert labels[0] == "No fill" and "Transparency" in labels and "50 %" in labels
     assert not next(a for a in menu.actions() if a.text() == "50 %").isEnabled()     # nothing to see through yet
-    next(a for a in menu.actions() if a.toolTip() == "c_secondary_blue").trigger()
-    assert "\\draw[fill=c_secondary_blue] (20,30) rectangle (60,50);" in host.text
+    next(a for a in menu.actions() if a.toolTip().startswith("Fill with c_secondary_blue ")).trigger()
+    assert "\\draw[line width=1pt, fill=c_secondary_blue] (20,30) rectangle (60,50);" in host.text
     next(a for a in widget.fill_menu().actions() if a.text() == "50 %").trigger()
-    assert "[fill=c_secondary_blue, fill opacity=0.5]" in host.text
+    assert "[line width=1pt, fill=c_secondary_blue, fill opacity=0.5]" in host.text
     next(a for a in widget.round_menu().actions() if a.text() == "Rounded, 2 mm").trigger()
-    assert "[fill=c_secondary_blue, fill opacity=0.5, rounded corners=2mm]" in host.text
+    assert "[line width=1pt, fill=c_secondary_blue, fill opacity=0.5, rounded corners=2mm]" in host.text
     widget.set_fill("3366CC", custom=True)
     assert "\\definecolor{tdraw-3366CC}{HTML}{3366CC}" in host.text and "fill=tdraw-3366CC" in host.text
     widget.set_fill(None)
-    assert "\\draw[rounded corners=2mm] (20,30) rectangle (60,50);" in host.text
+    assert "\\draw[line width=1pt, rounded corners=2mm] (20,30) rectangle (60,50);" in host.text
 
 
 def test_new_shapes_take_only_what_they_can_show(overlay):
@@ -107,9 +109,9 @@ def test_new_shapes_take_only_what_they_can_show(overlay):
     widget.set_tool("block")
     drag(widget, px(10, 60), px(40, 60))
     shapes = [s for _, s in drawing_of(host.text).shapes]
-    assert shapes[0].style == Style(fill="black")                       # an ellipse has no corners
-    assert shapes[1] == Arrow(10, 40, 30, 40)                           # a line has no fill
-    assert shapes[2] == BlockArrow(10, 60, 40, 60, style=Style(fill="black", rounded=3))
+    assert shapes[0].style == Style(thickness="line width=1pt", fill="black")                       # an ellipse has no corners
+    assert shapes[1] == Arrow(10, 40, 30, 40, Style(thickness="line width=1pt"))                           # a line has no fill
+    assert shapes[2] == BlockArrow(10, 60, 40, 60, style=Style(thickness="line width=1pt", fill="black", rounded=3))
 
 
 def test_a_block_arrow_is_drawn_resized_and_has_the_right_buttons(overlay):
@@ -119,12 +121,39 @@ def test_a_block_arrow_is_drawn_resized_and_has_the_right_buttons(overlay):
     assert widget.fill_button.isVisibleTo(widget) and widget.round_button.isVisibleTo(widget)
     assert not widget.tip_button.isVisibleTo(widget)
     QTest.mouseClick(widget, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, px(20, 20))
-    assert drawing_of(host.text).items == (BlockArrow(20, 20, 50, 20),)     # a click: 30 mm long
+    assert drawing_of(host.text).items == (BlockArrow(20, 20, 50, 20, style=Style(thickness="line width=1pt")),)     # a click: 30 mm long
     widget.set_tool("select")
     widget.selected = 0
     drag(widget, px(42, 12), px(40, 10))                                    # the head's corner
-    assert drawing_of(host.text).items == (BlockArrow(20, 20, 50, 20, 8, 20, 10),)
+    assert drawing_of(host.text).items == (BlockArrow(20, 20, 50, 20, 8, 20, 10, Style(thickness="line width=1pt")),)
     for kind_tool, fill, rounded in (("ellipse", True, False), ("line", False, False), ("rect", True, True)):
         widget.set_tool(kind_tool)
         assert widget.fill_button.isVisibleTo(widget) is fill, kind_tool
         assert widget.round_button.isVisibleTo(widget) is rounded, kind_tool
+
+
+def test_a_box_handle_dragged_past_the_opposite_side_turns_the_box_over():
+    rect = Rect(10, 10, 30, 20)
+    assert g.drag_handle(rect, "se", 5, 4) == Rect(5, 4, 10, 10)                 # above and left of the nw corner
+    assert g.drag_handle(rect, "e", 4, 99) == Rect(4, 10, 10, 20)
+    assert g.drag_handle(rect, "n", 0, 25) == Rect(10, 20, 30, 25)
+    assert g.drag_handle(rect, "e", 10.5, 15) == Rect(10, 10, 11, 20)            # never thinner than 1 mm
+    assert g.drag_handle(Ellipse(20, 15, 10, 5), "w", 40, 0) == Ellipse(35, 15, 5, 5)
+    assert [g.landed_handle(rect, "se", *p) for p in ((5, 4), (40, 4), (5, 40), (40, 40))] == ["nw", "ne", "sw", "se"]
+    assert g.landed_handle(rect, "n", 0, 25) == "s" and g.landed_handle(rect, "w", 0, 0) == "w"
+    pin = Pin("tdw1", "west")
+    turned = g.drag_handle(replace(rect, side_pins=(pin, None, None, None)), "e", 4, 0)
+    assert turned.side_pins == (None, None, pin, None) and turned.box == (4, 10, 10, 20)   # the pinned side is now right
+
+
+def test_a_block_arrow_with_a_pinned_end_is_written_as_a_let_path_and_read_back():
+    arrow = BlockArrow(10, 20, 40, 20, 6, 14, 7, Style(fill="black"), pin2=Pin("tdw1", "south"))
+    line = write_line(arrow)
+    assert line.startswith("\\draw[fill=black] let \\p1 = (10,20), \\p2 = (tdw1.south), \\n1 = {atan2(")
+    assert "\\n2 = {min(7mm,veclen(" in line and "(\\n1+90:3mm)" in line and "(\\n1-90:7mm)" in line
+    assert read_line(line) == arrow and read_line(line).pin2 == Pin("tdw1", "south")
+    both = replace(arrow, pin1=Pin("tdw2"))
+    assert read_line(write_line(both)) == both
+    assert isinstance(read_line(line.replace("(\\n1+90:7mm)", "(\\n1+90:8mm)")), Unknown)     # not one the editor writes
+    assert g.drag_handle(arrow, "end", 50, 20).pin2 is None and g.moved(arrow, 1, 1).pins == (None, None)
+    assert g.drag_handle(arrow, "head", 30, 10).pin2 == Pin("tdw1", "south")         # the head's size keeps the pin

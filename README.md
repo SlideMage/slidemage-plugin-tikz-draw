@@ -6,8 +6,8 @@ millimetres from the page's top-left corner, which you can edit by hand; the nex
 
 - **Draw** with the button above the preview: pick Rectangle (R), Ellipse (E), Line (L) or Block arrow (B) and
   drag (a block arrow from its tail to its point), or click for a default size. Positions snap to 0.5 mm; hold Shift for a square, a circle or a straight line, Alt to place freely.
-- **Change** a shape with Select (V): drag it to move it, drag a handle to resize it, nudge it 1 mm with the arrow keys
-  (5 mm with Shift), remove it with Delete.
+- **Change** a shape with Select (V): drag it to move it, drag a handle to resize it (past the opposite side
+  it turns the box over), nudge it 1 mm with the arrow keys (5 mm with Shift), remove it with Delete.
 - **Fill and corners:** a rectangle, an ellipse or a block arrow can be filled with any colour the outline can have,
   with a transparency (0 to 100 %); a rectangle's or block arrow's corners can be rounded (a radius in mm). Written as
   `fill=...`, `fill opacity=...`, `rounded corners=...mm`. The buttons show only for the shapes they apply to.
@@ -18,14 +18,43 @@ millimetres from the page's top-left corner, which you can edit by hand; the nex
   the shape's TikZ line (with the colour definition of a custom colour), so it also pastes into the Source view, and
   TikZ lines copied from there paste as shapes. Pasted on the same slide, a copy lands 5 mm right of and below the
   original and keeps its reveal steps; on another slide it lands in the same place and shows on every step.
-- **Style:** SlideMage's marker red and `thick` (0.8 pt) by default, no fill. Pick another colour (red, black, any of
-  the deck's theme colours, or a custom colour) and another thickness (shown as lines of that width, or any number of
-  points under Other…) per shape; the menus tick the current choice, and new shapes take the last style you picked.
+- **Style:** SlideMage's marker red, 1 pt and no fill for new shapes (shapes written before keep the picture's `thick`, 0.8 pt). Pick another colour (red, black, any of
+  the deck's theme colours, or a custom colour) and another thickness (0, 0.5, 1, 1.5 or 2 pt, shown as lines of that width, or any number
+  of points under Other…; 0 pt is TikZ's thinnest line) per shape; the menus tick the current choice, and new shapes take
+  the last style you picked. A shape stays selected after a change, for the next one: several changes can be made in
+  a row without waiting for the render each one asks for. Every menu entry has a tooltip.
   Theme colours show as the deck's theme sets them (with SlideMage 1.2.2 or later; before that, SlideMage's defaults).
 - **Arrow tips:** a new line has none; the tip button (shown for lines only) gives each end its own: Stealth, TikZ's
-  own `->`, Latex, Triangle, Kite, or none, drawn large in the menu so their shapes can be told apart. New lines take
+  own `->`, Latex, Triangle, Kite, a filled circle, a bar across the line, or none, drawn large in the menu so their shapes can be told apart. New lines take
   the last tips you picked. Tips grow with the line's thickness as TikZ draws them, and the preview's outline of a
   new line shows the same tips at the same size.
+- **Pinned to words:** drag a line's end onto a word of the slide: the word is outlined, and dropping the end
+  there pins it. The plugin wraps the word in `\SMTikzword{tdw1}{...}` and writes the end as that node at the anchor
+  nearest where you dropped it (`(tdw1.south)`, `(tdw1.north east)`, ...), so the line follows the word when the
+  text reflows. A pinned end has a dot. Drag it off the word, or move the whole line, and it is free again; a word
+  nothing points at any more is unwrapped. A line with no reveal steps pinned to a word that appears on a later step
+  (`\deckreveal[2]{...}`, `\visible<2->{...}`, `\item<2->`) appears from that step too. Lines you write by hand to
+  any `\SMTikzword` or `\SMTikzmark` node are shown as pinned. An end dropped within 3 mm of a word (just
+  below or beside it) is pinned to the nearest one. Rectangles and ellipses pin the same way: a
+  corner handle dropped on a word puts both its sides there (`(tdw1.south east)`), a side handle only that side
+  (`(20,0 |- tdw1.south)`); an ellipse with a pinned side is written as a `let` path between its box's corners
+  (calc). Dragging a handle frees only the sides it moves; moving the whole shape frees all. Pinned corners and sides
+  have a dot. A block arrow's tail and point pin like a line's ends; it is then written as a `let` path from which
+  TikZ works out its corners (calc). The pin button, shown while a shape that can be pinned is selected, or the P key
+  turns pinning off and on; holding Ctrl while dragging does the opposite for that drag (places the handle freely, or
+  pins it while pinning is off). Shift never pins. While a fresh render's words are still being read, a note beside
+  the pointer says pinning has to wait.
+  Needs SlideMage 1.2.2-beta.2 or later (the page's words).
+- **Ends pinned to other shapes:** while you drag a line's or block arrow's end, the points of the other shapes show
+  as small rings: a rectangle's or ellipse's corners, side middles and centre, a line's or block arrow's ends and
+  middle. Drop the end within 2.5 mm of one and it is pinned there (the ring fills): when that shape moves or is
+  resized, the end follows. The shape gets a name (`tds1`) and writes its two points as coordinates,
+  `(20,30) coordinate (tds1-a) rectangle (60,50) coordinate (tds1-b)`; the end refers to them, `(tds1-a |- tds1-b)`
+  for the bottom left corner, `($(tds1-a)!0.5!(tds1-b)$)` for the centre. TikZ knows a coordinate only once its shape
+  is drawn, so a pinned shape is kept after the shapes it is pinned to in the drawing order, and on no reveal step
+  they are not drawn on. Deleting a shape frees the ends pinned to it where they were; a shape cannot be pinned to one
+  that is (through others) pinned to it. Pinning to words takes second place: a shape's point near the end wins. The
+  pin button, Ctrl and Shift work as for words. A rectangle's or ellipse's own handles pin only to words.
 - **Drawing order:** later shapes lie on top of earlier ones. Move the selected shape with the order button: Bring
   forward (PgUp) or Send backward (PgDn) one step at a time, Bring to front (Shift+PgUp) or Send to back
   (Shift+PgDn).
@@ -43,7 +72,7 @@ The preview shows a new shape at once, as an outline, until the slide has been t
 A pinned slide version, or a page that is not the slide's own, cannot be drawn on; the toolbar says why.
 
 Needs SlideMage 1.2 or later; the deck's colours, every step button and use without a restart after install need 1.2.2,
-the new render after each change 1.2.2-beta.2.
+the new render after each change and pinning to words 1.2.2-beta.2.
 
 ## Development
 
@@ -61,9 +90,14 @@ One block per slide, at the end of the frame (typeset last, so it lies on top):
 		\draw[very thick] (95,40) ellipse [x radius=15, y radius=8];
 		\deckrevealfinal[2]{\draw[-{Stealth}, black] (60,40) -- (80,40);}
 		\deckonly<1>[instructor]{\draw (120,60) rectangle (150,80);}
+		\draw[-{Stealth}] (20,70) -- (tdw1.south);
 	\end{tikzpicture}}
 \end{standardframe}
 ```
+
+A line pinned to a word ends at a node instead of a coordinate: the word is wrapped in the framework's
+`\SMTikzword{tdw1}{costs}` in the slide's text, which typesets it as the node `tdw1` (`remember picture`, so the
+block can point at it; the final position needs a second LaTeX run, which latexmk does).
 
 The block takes no room on the slide. Coordinates are millimetres from the top-left corner, y pointing down. A line
 the plugin does not understand is kept as it is, and a line you edited is rewritten only when you change that shape.
@@ -74,8 +108,10 @@ of the block is changed beyond recognition, the plugin leaves the slide alone an
 
 Everything but `overlay.py` (the Qt overlay) is pure Python: `model.py` (shapes, styles, the drawing order),
 `geometry.py` (mm and pixels, snapping, hits and handles), `tips.py` (the arrow tips' outlines at TikZ's sizes),
-`tikz_write.py` and `tikz_read.py` (one TikZ line per shape, both ways) and `source_block.py` (finding, inserting,
-rewriting and removing the block in a slide's text).
+`tikz_write.py` and `tikz_read.py` (one TikZ line per shape, both ways), `source_block.py` (finding, inserting,
+rewriting and removing the block in a slide's text), `pins.py` (wrapping and unwrapping words, where a node is on
+the page from SlideMage's page words, the reveal step a word passes on) and `spots.py` (ends pinned to other shapes'
+points: the points, names, and keeping the drawing valid TikZ).
 
 ### Tests
 
@@ -90,11 +126,16 @@ PYTHONPATH=<SlideMage>/src:. QT_QPA_PLATFORM=offscreen python -m pytest -q
   mouse and key events; the tips and the drawing order; the step buttons and copy, cut and paste.
 - `test_fill_round_block.py`: fills, rounded corners and block arrows, written, read, hit, dragged and set from the
   menus.
+- `test_pins.py`: ends on named nodes written and read, words wrapped and unwrapped, their place on the page and
+  their reveal step, and an end pinned and unpinned by dragging.
+- `test_spots.py`: ends on other shapes' points written and read, the drawing kept valid (order, freed ends, names,
+  steps), and pinning by dragging.
 - `test_smoke.py`, `test_in_slidemage.py`: SlideMage's own loader, a real Preview pane and the real host; a drag
   lands in the slide file.
 - `test_compile.py`: the block through real LuaLaTeX, by SlideMage's own preview render (skipped without latexmk
   and lualatex): every shape lands at its millimetres, a reveal step shows from that step only, the slide's text
-  does not move, and every arrow tip is as long as `tips.py` says.
+  does not move, every arrow tip is as long as `tips.py` says, and a line pinned to a word follows it when words
+  are added before it.
 
 ### Building and releasing
 

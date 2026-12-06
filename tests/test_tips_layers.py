@@ -53,7 +53,7 @@ def test_tips_point_at_the_end_and_grow_with_the_line(tip):
     assert max(xs) <= 1e-9                       # nothing beyond the end
     assert thick.line_end < 0                    # the line stops under the tip
     assert tip_length(tip, 5.0) > tip_length(tip, 0.8) > 0
-    assert thin.filled == thick.filled == (tip != "to")
+    assert thin.filled == thick.filled == (tip not in ("to", "Bar"))
 
 
 def test_tip_sizes_follow_tikz():
@@ -141,11 +141,11 @@ def test_new_lines_have_no_tips_until_the_menu_gives_them(drawn):
     widget.selected = None
     widget.set_tool("line")
     drag(widget, px(20, 70), px(60, 70))
-    assert "\\draw (20,70) -- (60,70);" in host.text
+    assert "\\draw[line width=1pt] (20,70) -- (60,70);" in host.text
     widget.set_tip(end="Triangle")
     widget.set_tool("line")
     drag(widget, px(20, 80), px(60, 80))
-    assert "\\draw[-{Triangle}] (20,80) -- (60,80);" in host.text
+    assert "\\draw[-{Triangle}, line width=1pt] (20,80) -- (60,80);" in host.text
 
 
 def test_the_tip_button_shows_only_where_a_tip_can_go(drawn):
@@ -196,3 +196,35 @@ def test_each_tip_paints_and_no_line_shows_beyond_it(qapp, tip):
     assert image.pixelColor(100, 30).lightness() < 50                  # the line
     assert image.pixelColor(158, 30).lightness() > 200                 # nothing past the end
     assert image.pixelColor(2, 30).lightness() > 200                   # nor past the start
+
+
+def test_several_changes_in_a_row_while_the_render_is_on_its_way(drawn):
+    """Each change asks for a render, and the Preview may show no page until it is in: the shape stays selected and
+    the palette works, so fill, thickness and tip can be changed one after another (user, 2026-12-06)."""
+    widget, host, context = drawn
+    widget.selected = 0
+    widget.set_fill("black")
+    rect = context.page_rect
+    context.page_rect = lambda: (0.0, 0.0, 0.0, 0.0)        # nothing on show
+    widget._page_changed(None)
+    assert widget.selected == 0 and widget.editable() and widget.page_map() is not None
+    widget.set_thickness("line width=2pt")
+    widget.set_rounded(2)
+    assert "\\draw[line width=2pt, fill=black, rounded corners=2mm] (10,10) rectangle (30,30);" in host.text
+    assert context.renders == 3
+    context.page_rect = rect
+    widget._page_changed(page())                              # the render is in
+    assert widget.selected == 0 and not widget._rendering
+    widget._page_changed(None)                                # no render asked for: the page is gone
+    assert widget.page is None and not widget.editable()
+
+
+def test_every_menu_entry_has_a_tooltip_and_the_menus_show_them(drawn):
+    widget, _, _ = drawn
+    widget.selected = 0
+    for menu in (widget.color_menu(), widget.width_menu(), widget.fill_menu(), widget.round_menu(),
+                 widget.layer_menu()):
+        assert menu.toolTipsVisible()
+        entries = [a for a in menu.actions() if a.text() and not a.isSeparator() and a.text() != "Transparency"]
+        assert entries and all(a.toolTip() != a.text().replace("&", "") for a in entries), \
+            [a.text() for a in entries if a.toolTip() == a.text()]

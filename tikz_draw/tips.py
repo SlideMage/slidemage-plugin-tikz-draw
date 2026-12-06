@@ -10,6 +10,9 @@ at the origin, so the tip lies at x <= 0. The sizes are TikZ's defaults for a li
 - Stealth, Latex: arrows.meta, length 3pt + 4.5 w, width 0.75 of the length; Stealth's inset 0.325 of the length.
 - Triangle: arrows.meta's Stealth[inset=0, angle=60:2.7pt +3.6], equilateral with sides 2.7pt + 3.6 w.
 - Kite: length 3.6pt + 5.4 w, width 0.5 and inset 0.25 of the length.
+- Circle: a filled disc 2.39365pt + 3.191538 w across, ending at the end.
+- Bar (arrows.meta's Tee Barb with length 0): a stroke across the line, 3pt + 4 w long and w wide, half a line width
+  behind the end; the line stops three quarters of a line width behind the end (arrows.meta's line end).
 
 The filled tips are given by their outer outline (arrows.meta fits the stroked outline into it).
 """
@@ -45,6 +48,17 @@ def tip_shape(tip: str, width: float) -> TipShape | None:
         path = (("M", *p(-1, 0.5)), ("C", *p(-0.81731, 0.2), *p(-0.41019, 0.05833333), o, 0.0),
                 ("C", *p(-0.41019, -0.05833333), *p(-0.81731, -0.2), *p(-1, -0.5)))
         return TipShape(path, False, w, o - 0.5 * w)
+    if tip == "Circle":
+        r = (2.39365 + 3.191538 * w) / 2
+        k = 0.5522847 * r               # a quarter circle as a cubic curve
+        c = -r
+        path = (("M", 0.0, 0.0), ("C", 0.0, k, c + k, r, c, r), ("C", c - k, r, c - r, k, c - r, 0.0),
+                ("C", c - r, -k, c - k, -r, c, -r), ("C", c + k, -r, 0.0, -k, 0.0, 0.0), ("Z",))
+        return TipShape(path, True, 0.0, c)
+    if tip == "Bar":
+        half = (3 + 4 * w) / 2
+        x = -0.5 * w
+        return TipShape((("M", x, -half), ("L", x, half)), False, w, -0.75 * w)
     if tip in ("Stealth", "Latex"):
         length = 3 + 4.5 * w
         half = 0.75 * length / 2

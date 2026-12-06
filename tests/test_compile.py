@@ -9,6 +9,7 @@ PYTHONPATH=<SlideMage>/src:. python -m pytest -q tests/test_compile.py
 """
 from __future__ import annotations
 
+import math
 import shutil
 
 import pytest
@@ -123,7 +124,7 @@ def test_every_tip_compiles_and_the_overlay_draws_it_where_tikz_does(tmp_path_fa
     ctx = project.ProjectContext.at(root)
     path = ctx.slides_dir / "zz2-EN-Tips-current.tex"
     tips = [tip for tip in TIPS if tip != "none"]
-    rows = {tip: 15.0 + 12 * k for k, tip in enumerate(tips)}
+    rows = {tip: 12.0 + 10 * k for k, tip in enumerate(tips)}
     drawing = Drawing(tuple(Arrow(20, y, 120, y, Style(thickness="line width=5pt"), start=tip, end=tip)
                             for tip, y in rows.items())
                       + (Arrow(20, 85, 120, 85, start="to", end="Kite"), Arrow(20, 88, 120, 88, start="Latex")))
@@ -171,3 +172,119 @@ def test_fills_rounded_corners_and_a_block_arrow_compile_where_they_should(rende
              if d.get("fill") and (near(d["fill"], BLUE) or near(d["fill"], RED))]
     assert ((20, 30, 60, 50), pytest.approx(BLUE, abs=0.01), 0.5) in fills
     assert ((80, 32, 120, 48), pytest.approx(RED, abs=0.01), 1.0) in fills
+
+
+def test_an_arrow_pinned_to_a_word_follows_it_when_the_text_reflows(render):
+    """P8: an arrow from a fixed point to (tdw1.south), the word "costs" wrapped by \\SMTikzword: its end sits under
+    the word, and after words are added before it (the word moves right) the same block's end follows."""
+    from tikz_draw import pins
+    from tikz_draw.model import Pin
+
+    def slide(before):
+        text = SLIDE.replace("Some text.", f"The revenue rises {before}while the costs stay flat.")
+        start = text.index("costs")
+        text = pins.wrap(text, start, start + 5, "tdw1")
+        return with_drawing(text, Drawing((Arrow(20, 70, 0, 0, pin2=Pin("tdw1", "south")),)))
+
+    def end_and_word(text):
+        (drawings, words), = render(text)
+        lines = [d for d in drawings if d.get("color") and near(d["color"], RED)]
+        assert len(lines) == 1, lines
+        kind, start, end = lines[0]["items"][0]
+        costs = next(w for w in words if w[4] == "costs")
+        return (round(start.x * MM, 1), round(start.y * MM, 1)), (end.x * MM, end.y * MM), costs
+
+    first = slide("")
+    assert "(20,70) -- (tdw1.south)" in first
+    start, end, costs = end_and_word(first)
+    assert start == (20.0, 70.0)
+    assert end[0] == pytest.approx((costs[0] + costs[2]) / 2 * MM, abs=0.3)
+    assert costs[1] * MM < end[1] <= costs[3] * MM + 0.5           # at the word's foot
+
+    start, moved, later = end_and_word(slide("and rises and rises "))
+    assert later[0] > costs[0] + 20                                 # the word moved right
+    assert moved[0] == pytest.approx((later[0] + later[2]) / 2 * MM, abs=0.3)
+
+
+def test_a_rectangle_corner_and_an_ellipse_side_pinned_to_words_follow_them(render):
+    """A rectangle from a fixed corner to (tdw1.south east) and an ellipse whose right side is on (tdw2.west), the
+    words "costs" and "stay" wrapped: each pinned corner or side sits at its word, and after words are added before
+    them (the words move right) they follow, the free corner and sides staying where they are."""
+    from tikz_draw import pins
+    from tikz_draw.model import Pin
+
+    def slide(before):
+        text = SLIDE.replace("Some text.", f"The revenue rises {before}while the costs stay flat.")
+        start = text.index("costs")
+        text = pins.wrap(text, start, start + 5, "tdw1")
+        start = text.index("stay")
+        text = pins.wrap(text, start, start + 4, "tdw2")
+        a, b = Pin("tdw1", "south east"), Pin("tdw2", "west")
+        return with_drawing(text, Drawing((Rect(10, 70, 0, 0, side_pins=(None, None, a, a)),
+                                           Ellipse(0, 50, 0, 5, side_pins=(None, None, b, None)))))
+
+    def boxes_and_words(text):
+        (drawings, words), = render(text)
+        red = [d for d in drawings if d.get("color") and near(d["color"], RED)]
+        assert len(red) == 2, red
+        found = {w[4]: w for w in words}
+        return [tuple(v * MM for v in d["rect"]) for d in red], found["costs"], found["stay"]
+
+    text = slide("")
+    assert "(10,70) rectangle (tdw1.south east)" in text and "\\p2 = (tdw2.west |- 0,55)" in text
+    for before in ("", "and rises and rises "):
+        (rect, ellipse), costs, stay = boxes_and_words(slide(before))
+        assert rect[0] == pytest.approx(10, abs=0.3) and rect[3] == pytest.approx(70, abs=0.3)   # the free corner
+        assert rect[2] == pytest.approx(costs[2] * MM, abs=0.3)                                 # at the word's foot
+        assert costs[1] * MM < rect[1] <= costs[3] * MM + 0.5
+        assert ellipse[2] == pytest.approx(stay[0] * MM, abs=0.3)                               # right side at "stay"
+        assert ellipse[1] == pytest.approx(45, abs=0.3) and ellipse[3] == pytest.approx(55, abs=0.3)
+
+
+def test_a_block_arrow_pinned_to_a_word_points_at_it(render):
+    """A block arrow from a fixed tail to (tdw1.south): TikZ works out its seven corners from the ends (the "let"
+    path), and they are where the editor shows them, also after the word moves."""
+    from tikz_draw import pins
+    from tikz_draw.model import BlockArrow, Pin
+
+    def slide(before):
+        text = SLIDE.replace("Some text.", f"The revenue rises {before}while the costs stay flat.")
+        start = text.index("costs")
+        text = pins.wrap(text, start, start + 5, "tdw1")
+        arrow = BlockArrow(20, 90, 0, 0, 6, 14, 7, Style(fill="c_custom_red"), pin2=Pin("tdw1", "south"))
+        return with_drawing(text, Drawing((arrow,)))
+
+    for before in ("", "and rises and rises "):
+        (drawings, words), = render(slide(before))
+        filled = [d for d in drawings if d.get("fill") and near(d["fill"], RED)]
+        assert len(filled) == 1, filled
+        points = [(p.x * MM, p.y * MM) for item in filled[0]["items"] for p in item[1:] if hasattr(p, "x")]
+        costs = next(w for w in words if w[4] == "costs")
+        tip = max(points, key=lambda p: math.hypot(p[0] - 20, p[1] - 90))
+        assert tip[0] == pytest.approx((costs[0] + costs[2]) / 2 * MM, abs=0.3)          # under the word's middle
+        assert costs[1] * MM < tip[1] <= costs[3] * MM + 0.5                             # at its foot
+        for corner in BlockArrow(20, 90, *tip, 6, 14, 7).corners:
+            assert min(math.hypot(x - corner[0], y - corner[1]) for x, y in points) < 0.4, (before, corner)
+
+
+def test_ends_pinned_to_points_of_other_shapes_land_on_them(render):
+    """A line from the rectangle's bottom middle, a filled block arrow from the rectangle's right middle to the
+    ellipse's left middle, and a line from the first line's middle: each end sits on the point the editor shows."""
+    from tikz_draw.model import BlockArrow, Spot
+    drawing = Drawing((Rect(20, 30, 60, 50, name="tds1"), Ellipse(100, 40, 10, 6, name="tds2"),
+                       Arrow(0, 0, 80, 70, pin1=Spot("tds1", "m", "b"), name="tds3"),
+                       BlockArrow(0, 0, 0, 0, 4, 10, 6, Style(fill="c_custom_red"), pin1=Spot("tds1", "b", "m"),
+                                  pin2=Spot("tds2", "a", "m")),
+                       Arrow(0, 0, 60, 80, pin1=Spot("tds3", "m", "m"))))
+    (drawings, _), = render(with_drawing(SLIDE, drawing))
+    red = [d for d in drawings if (d.get("color") and near(d["color"], RED)) or (d.get("fill") and near(d["fill"], RED))]
+    segments = [((a.x * MM, a.y * MM), (b.x * MM, b.y * MM)) for d in red for kind, a, b, *_ in d["items"] if kind == "l"]
+
+    def has(p, q):
+        return any(max(math.dist(p, s), math.dist(q, e)) < 0.3 or max(math.dist(p, e), math.dist(q, s)) < 0.3
+                   for s, e in segments)
+    assert has((40, 50), (80, 70))                  # from the rectangle's bottom middle
+    assert has((60, 60), (60, 80))                  # from the first line's middle
+    points = [p for s in segments for p in s]
+    for corner in BlockArrow(60, 40, 90, 40, 4, 10, 6).corners:           # between the rectangle and the ellipse
+        assert min(math.dist(corner, p) for p in points) < 0.3, corner

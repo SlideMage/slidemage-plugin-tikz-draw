@@ -64,18 +64,70 @@ def options(item: Item) -> list[str]:
     return found + list(style.extra)
 
 
+# The ellipse between the corners \\p1 and \\p2 of a "let" path, its radii half the box (TeX points, with units).
+ELLIPSE_BETWEEN = "($(\\p1)!0.5!(\\p2)$) ellipse [x radius={abs(\\x2-\\x1)/2}, y radius={abs(\\y2-\\y1)/2}]"
+
+
+def block_corners(shaft: float, head: float) -> str:
+    """The seven corners of a block arrow from \\p1 (its tail) to \\p2 (its point), \\n1 its direction and \\n2 the
+    head's length (at most the arrow's), in the order of BlockArrow.corners (left of the direction of travel first)."""
+    s, h = fmt(shaft / 2), fmt(head / 2)
+    neck = "($(\\p2)+(\\n1:-\\n2)+(\\n1{side}90:{w}mm)$)"
+    return " -- ".join([f"($(\\p1)+(\\n1+90:{s}mm)$)", neck.format(side="+", w=s), neck.format(side="+", w=h), "(\\p2)",
+                        neck.format(side="-", w=h), neck.format(side="-", w=s), f"($(\\p1)+(\\n1-90:{s}mm)$)",
+                        "cycle"])
+
+
+def block_between(first: str, second: str, shaft: float, head: float, head_length: float, named: str = "") -> str:
+    """A block arrow's path from the point `first` to `second` (nodes or coordinates), worked out by TikZ (calc);
+    `named`: the coordinates naming its ends, before the outline."""
+    return (f"let \\p1 = {first}, \\p2 = {second}, \\n1 = {{atan2(\\y2-\\y1,\\x2-\\x1)}}, "
+            f"\\n2 = {{min({fmt(head_length)}mm,veclen(\\x2-\\x1,\\y2-\\y1))}} in {named}{block_corners(shaft, head)}")
+
+
+def corner(x: float, x_pin, y: float, y_pin) -> str:
+    """A box corner: "(20,30)"; on a node "(tdw1.south east)"; with only its x or its y on a node, TikZ's |- point:
+    "(tdw1.east |- 0,30)" (x of the node, y 30), "(20,0 |- tdw1.south)" (x 20, y of the node)."""
+    if x_pin is None and y_pin is None:
+        return f"({fmt(x)},{fmt(y)})"
+    if x_pin is not None and x_pin == y_pin:
+        return x_pin.ref()
+    first = x_pin.inner() if x_pin is not None else f"{fmt(x)},0"
+    second = y_pin.inner() if y_pin is not None else f"0,{fmt(y)}"
+    return f"({first} |- {second})"
+
+
 def draw_command(item: Item) -> str:
     """The shape's \\draw command, without a reveal wrapper."""
     opts = options(item)
     head = "\\draw" + (f"[{', '.join(opts)}]" if opts else "")
+    # A shape another one is pinned to names its two points: (name-a) and (name-b), see model.Spot.
+    a, b = (f" coordinate ({item.name}-a)", f" coordinate ({item.name}-b)") if item.name else ("", "")
     if isinstance(item, Rect):
-        path = f"({fmt(item.x1)},{fmt(item.y1)}) rectangle ({fmt(item.x2)},{fmt(item.y2)})"
+        p = item.side_pins
+        path = f"{corner(item.x1, p[0], item.y1, p[1])}{a} rectangle {corner(item.x2, p[2], item.y2, p[3])}{b}"
+    elif isinstance(item, Ellipse) and any(item.side_pins):
+        # A side on a node: the box's corners as points, the ellipse in their middle (calc, which SlideMage loads).
+        (left, top, right, bottom), p = item.box, item.side_pins
+        named = f"(\\p1){a} (\\p2){b} " if a else ""
+        path = (f"let \\p1 = {corner(left, p[0], top, p[1])}, \\p2 = {corner(right, p[2], bottom, p[3])} in "
+                f"{named}{ELLIPSE_BETWEEN}")
     elif isinstance(item, Ellipse):
-        path = f"({fmt(item.cx)},{fmt(item.cy)}) ellipse [x radius={fmt(item.rx)}, y radius={fmt(item.ry)}]"
+        left, top, right, bottom = item.box
+        named = f"({fmt(left)},{fmt(top)}){a} ({fmt(right)},{fmt(bottom)}){b} " if a else ""
+        path = f"{named}({fmt(item.cx)},{fmt(item.cy)}) ellipse [x radius={fmt(item.rx)}, y radius={fmt(item.ry)}]"
     elif isinstance(item, Arrow):
-        path = f"({fmt(item.x1)},{fmt(item.y1)}) -- ({fmt(item.x2)},{fmt(item.y2)})"
+        first = item.pin1.ref() if item.pin1 else f"({fmt(item.x1)},{fmt(item.y1)})"
+        second = item.pin2.ref() if item.pin2 else f"({fmt(item.x2)},{fmt(item.y2)})"
+        path = f"{first}{a} -- {second}{b}"
+    elif isinstance(item, BlockArrow) and (item.pin1 or item.pin2):
+        first = item.pin1.ref() if item.pin1 else f"({fmt(item.x1)},{fmt(item.y1)})"
+        second = item.pin2.ref() if item.pin2 else f"({fmt(item.x2)},{fmt(item.y2)})"
+        path = block_between(first, second, item.shaft, item.head, item.head_length,
+                             f"(\\p1){a} (\\p2){b} " if a else "")
     elif isinstance(item, BlockArrow):
-        path = " -- ".join(f"({fmt(x)},{fmt(y)})" for x, y in item.corners) + " -- cycle"
+        named = f"({fmt(item.x1)},{fmt(item.y1)}){a} ({fmt(item.x2)},{fmt(item.y2)}){b} " if a else ""
+        path = named + " -- ".join(f"({fmt(x)},{fmt(y)})" for x, y in item.corners) + " -- cycle"
     else:
         raise TypeError(f"not a shape: {item!r}")
     return f"{head} {path};"

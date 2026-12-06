@@ -12,6 +12,14 @@ shape gets its handles.
 
 Ctrl+C, Ctrl+X and Ctrl+V copy, cut and paste the selected shape as its TikZ line (with the \\definecolor of a custom
 colour), so it can also be pasted into the Source view or another slide.
+
+An arrow's end dragged onto a word of the slide is pinned to it (pins.py): the word under the pointer is outlined while
+dragging, and dropping there wraps it in \\SMTikzword and writes the end as the node at the anchor nearest the drop
+point, so the arrow follows the word when the text reflows. A pinned end is drawn with a dot where the rendered page
+has its word; dragging it off the word, or moving the whole arrow, unpins it. The pin button (P) turns pinning off
+and on; Ctrl held while dragging does the opposite of the button for that drag (places an end freely while pinning
+is on, pins it while pinning is off), and Shift (45 degree steps) never pins (user, 2026-12-06). This needs the page's words (PreviewToolContext.word_at, SlideMage 1.2.2-beta.2);
+without them ends are never pinned.
 """
 from __future__ import annotations
 
@@ -24,9 +32,9 @@ from PySide6.QtGui import (QColor, QGuiApplication, QIcon, QKeySequence, QPainte
 from PySide6.QtWidgets import (QColorDialog, QFrame, QGridLayout, QHBoxLayout, QInputDialog, QLabel, QMenu, QToolButton,
                                QVBoxLayout, QWidget, QWidgetAction)
 
-from . import geometry as g
-from .model import (DEFAULT_COLOR, DEFAULT_THICKNESS, FILLED, MENU_THICKNESSES, ROUNDED, TIP_LABELS, TIPS, Arrow,
-                    BlockArrow, Drawing, Ellipse, Rect, Style, is_shape, line_width, reveal_for, width_pt)
+from . import geometry as g, pins, spots
+from .model import (DEFAULT_COLOR, DEFAULT_THICKNESS, NEW_THICKNESS, FILLED, MENU_THICKNESSES, ROUNDED, TIP_LABELS, TIPS, Arrow,
+                    BlockArrow, Drawing, Ellipse, Pin, Rect, Spot, Style, is_shape, line_width, reveal_for, width_pt)
 from .tips import tip_shape
 from .source_block import BlockError, drawing_of, with_drawing
 from .tikz_read import DEFINECOLOR_RE, read_line
@@ -58,13 +66,25 @@ PASTE_OFFSET_MM = 5.0           # a shape pasted where its copy already lies mov
 TIP_ICON_PX = 40                # the tip menu's icons, square, so a tip's shape shows
 HIT_PX = 6          # how near the pointer must be to an outline or a handle, in pixels
 HANDLE_PX = 7       # a handle's side
+PIN_DOT_PX = 5      # a pinned end's dot
+SPOT_REACH_MM = 2.5  # a dragged line end this near a point of another shape is pinned to it
+SPOT_PX = 4         # the ring marking a point of a shape an end can be pinned to
+PIN_WAIT_TIP = "Pinning to words works once the slide has rendered"
+PIN_REACH_MM = 3.0  # an arrow end dropped this near a word is pinned to it
+PIN_TIP = ("Pinning to words is on (P): a line's end dropped on a word follows it. Hold Ctrl while dragging to place "
+           "an end freely")
+PIN_OFF_TIP = ("Pinning to words is off (P): line ends are placed freely. Hold Ctrl while dragging to pin an end to a "
+               "word")
 CLICK_MM = 1.0      # a drag shorter than this is a click: a shape of the default size
+CLICK_PX = 4        # a select or handle drag shorter than this (pixels) is a click: nothing moves
 DEFAULT_SIZE = (30.0, 15.0)
 ARROW_LENGTH = 20.0
 # The drawing order: (where, menu label, key, with Shift). Later shapes are drawn on top.
 LAYERS = (("front", "Bring to front", Qt.Key.Key_PageUp, True),
           ("forward", "Bring forward", Qt.Key.Key_PageUp, False),
           ("backward", "Send backward", Qt.Key.Key_PageDown, False), ("back", "Send to back", Qt.Key.Key_PageDown, True))
+LAYER_TIPS = {"front": "Draw it on top of all other shapes", "forward": "Draw it above the next shape",
+              "backward": "Draw it below the shape under it", "back": "Draw it below all other shapes"}
 
 
 def page_colors(page) -> dict[str, str]:
@@ -113,6 +133,17 @@ def new_shape(kind: type, x1: float, y1: float, x2: float, y2: float, style: Sty
     if kind is BlockArrow:
         return BlockArrow(x1, y1, x2, y2, style=style)
     return Rect(*Rect(x1, y1, x2, y2).box, style)
+
+
+def pinned_handles(side_pins) -> list[str]:
+    """The handles of a box to mark as pinned: a corner whose two sides are on the same node, else the middle of
+    each pinned side."""
+    corners = [c for c in ("nw", "ne", "se", "sw")
+               if side_pins[g.HANDLE_SIDES[c][0]] is not None
+               and side_pins[g.HANDLE_SIDES[c][0]] == side_pins[g.HANDLE_SIDES[c][1]]]
+    covered = {k for c in corners for k in g.HANDLE_SIDES[c]}
+    return corners + [s for s, k in (("w", 0), ("n", 1), ("e", 2), ("s", 3))
+                      if side_pins[k] is not None and k not in covered]
 
 
 def default_shape(kind: type, x: float, y: float, style: Style, tips: tuple[str, str] = NO_TIPS):
@@ -266,6 +297,7 @@ class DrawOverlay(QWidget):
     """The widget build(context) returns. `host` is the plugin's Host."""
 
     copied: tuple[str, object] | None = None     # (clipboard text, slide) of the last copy, for pasting in place
+    pin_words = True        # whether a line's end dropped on a word is pinned to it; kept while SlideMage runs
 
     def __init__(self, host, context) -> None:
         super().__init__()
@@ -280,7 +312,18 @@ class DrawOverlay(QWidget):
         self.selected: int | None = None
         self.drag: tuple | None = None          # (what, ...) while the mouse button is down
         self.preview = None                     # (index or None, shape) while dragging
-        self.style = Style()                    # the colour and thickness new shapes get
+        self.hover_word = None                  # the page word under a dragged arrow end (PageWord), to pin it to
+        self.pin_waits = False                  # a dragged end could be pinned, but the page's words are not in yet
+        self.hover_spot = None                  # (index, x code, y code, (x, y)): the shape point under a dragged end
+        self.spot_targets: list = []            # [(x, y)] the shape points a dragged end can be pinned to
+        self.pointer: QPointF | None = None     # where the pointer is while dragging (px)
+        self.press: tuple[float, float] | None = None   # where the mouse button went down (mm)
+        self.pin_boxes: dict[str, tuple[float, float, float, float]] = {}   # node name -> its box on the page, mm
+        self._pins_slide = None                 # the slide pin_boxes belong to
+        self._held: tuple | None = None         # (slide, selected) while the Preview shows no page between renders
+        self._rendering = False                 # a render the overlay asked for is on its way
+        self._page_rect = (0.0, 0.0, 0.0, 0.0)  # where the page was last shown (kept while the Preview shows none)
+        self.style = Style(thickness=NEW_THICKNESS)    # the colour and thickness new shapes get
         self.tips: tuple[str, str] = NO_TIPS      # the tips (start, end) new lines get
         self._build_palette()
         self._stop = context.on_page_changed(self._page_changed)
@@ -315,6 +358,8 @@ class DrawOverlay(QWidget):
         self.round_button.clicked.connect(self._round_menu)
         self.tip_button = self.host.IconButton("arrow_right_alt", "Arrow tips")
         self.tip_button.clicked.connect(self._tip_menu)
+        self.pin_button = self.host.IconButton("push_pin", PIN_TIP)
+        self.pin_button.clicked.connect(self.toggle_pinning)
         self.layer_button = self.host.IconButton("flip_to_front", "Drawing order (PgUp, PgDn)")
         self.layer_button.clicked.connect(self._layer_menu)
         self.delete_button = self.host.IconButton("delete", "Delete (Del)")
@@ -323,7 +368,7 @@ class DrawOverlay(QWidget):
         done.clicked.connect(self.context.close)
         self.close_button = done
         for widget in (self.color_button, self.width_button, self.fill_button, self.round_button, self.tip_button,
-                       self.layer_button, self.delete_button, done):
+                       self.pin_button, self.layer_button, self.delete_button, done):
             row.addWidget(widget)
         outer.addLayout(row)
         # The selected shape's reveal steps: one button per step of the slide, pressed where the shape shows.
@@ -355,6 +400,10 @@ class DrawOverlay(QWidget):
         # nothing selected, all of them: they set what new shapes get).
         kind = type(selected) if selected is not None else KINDS.get(self.tool)
         self.tip_button.setVisible(kind in (None, Arrow))
+        self.pin_button.setVisible(isinstance(selected, (Arrow, BlockArrow, Rect, Ellipse)))     # only for a shape that can be pinned
+        if hasattr(self.pin_button, "set_active"):
+            self.pin_button.set_active(DrawOverlay.pin_words)
+        self.pin_button.setToolTip(PIN_TIP if DrawOverlay.pin_words else PIN_OFF_TIP)
         self.fill_button.setVisible(kind is None or kind in FILLED)
         self.round_button.setVisible(kind is None or kind in ROUNDED)
         self.delete_button.setEnabled(editable and selected is not None)
@@ -369,7 +418,9 @@ class DrawOverlay(QWidget):
         self._place_palette()
 
     def _place_palette(self) -> None:
-        x, y, _, _ = self.context.page_rect()
+        x, y, w, h = self.context.page_rect()
+        if not (w > 0 and h > 0) and self._rendering:      # stays put while the render is on its way
+            x, y = self._page_rect[:2]
         self.palette_box.move(int(x) + 8, max(0, int(y) - self.palette_box.height() - 4) if y > 40 else int(y) + 8)
         self.palette_box.raise_()
 
@@ -382,18 +433,24 @@ class DrawOverlay(QWidget):
         shape = self.selected_shape()
         return shape.style if shape is not None else self.style
 
+    def _menu(self) -> QMenu:
+        """A menu that shows its entries' tooltips (Qt hides them in menus unless told)."""
+        menu = QMenu(self)
+        menu.setToolTipsVisible(True)
+        return menu
+
     def color_menu(self) -> QMenu:
         """The colour menu, the current colour ticked."""
-        menu = QMenu(self)
+        menu = self._menu()
         current = self.current_style().color or DEFAULT_COLOR
         entries = color_choices(self.page) + [(name, "#" + rgb, f"Custom #{rgb}") for name, rgb in self.drawing.colors]
         for name, rgb, label in entries:
             action = menu.addAction(self.host.icon("circle", rgb), label, lambda name=name: self.set_color(name))
             action.setCheckable(True)
             action.setChecked(name == current)
-            action.setToolTip(name)
+            action.setToolTip(f"{name} ({rgb})")
         menu.addSeparator()
-        menu.addAction("Custom…", self._custom_color)
+        menu.addAction("Custom…", self._custom_color).setToolTip("Pick any colour")
         return menu
 
     def _color_menu(self) -> None:
@@ -419,7 +476,7 @@ class DrawOverlay(QWidget):
     def width_menu(self) -> QMenu:
         """The thickness menu: a line of each width with its width in pt, the current one ticked, and Other… for any
         width (written as line width=Npt)."""
-        menu = QMenu(self)
+        menu = self._menu()
         current = self.current_style().thickness or DEFAULT_THICKNESS
         choices = list(MENU_THICKNESSES)
         if current not in choices:
@@ -430,9 +487,9 @@ class DrawOverlay(QWidget):
                                     lambda thickness=thickness: self.set_thickness(thickness))
             action.setCheckable(True)
             action.setChecked(thickness == current)
-            action.setToolTip(thickness)
+            action.setToolTip(f"{pt:g} pt ({thickness})")
         menu.addSeparator()
-        menu.addAction("Other…", self._other_width)
+        menu.addAction("Other…", self._other_width).setToolTip("Any thickness, in points")
         return menu
 
     def _width_menu(self) -> None:
@@ -440,9 +497,10 @@ class DrawOverlay(QWidget):
 
     def fill_menu(self) -> QMenu:
         """The fill menu: No fill, the colours of the colour menu, Custom…, and the fill's transparency."""
-        menu = QMenu(self)
+        menu = self._menu()
         style = self.current_style()
         action = menu.addAction("No fill", lambda: self.set_fill(None))
+        action.setToolTip("Only the outline")
         action.setCheckable(True)
         action.setChecked(style.fill is None)
         entries = color_choices(self.page) + [(name, "#" + rgb, f"Custom #{rgb}") for name, rgb in self.drawing.colors]
@@ -450,8 +508,8 @@ class DrawOverlay(QWidget):
             action = menu.addAction(self.host.icon("circle", rgb), label, lambda name=name: self.set_fill(name))
             action.setCheckable(True)
             action.setChecked(name == style.fill)
-            action.setToolTip(name)
-        menu.addAction("Custom…", self._custom_fill)
+            action.setToolTip(f"Fill with {name} ({rgb})")
+        menu.addAction("Custom…", self._custom_fill).setToolTip("Fill with any colour")
         menu.addSeparator()
         menu.addSection("Transparency")
         current = round((1 - (style.fill_opacity if style.fill_opacity is not None else 1)) * 100)
@@ -461,7 +519,9 @@ class DrawOverlay(QWidget):
             action.setCheckable(True)
             action.setChecked(percent == current)
             action.setEnabled(style.fill is not None)
+            action.setToolTip("Opaque" if percent == 0 else f"The fill lets {percent} % of what is behind show through")
         action = menu.addAction("Other…", self._other_transparency)
+        action.setToolTip("Any transparency, in per cent")
         action.setEnabled(style.fill is not None)
         return menu
 
@@ -482,18 +542,20 @@ class DrawOverlay(QWidget):
 
     def round_menu(self) -> QMenu:
         """The corner menu: sharp, a few radii, Other… for any."""
-        menu = QMenu(self)
+        menu = self._menu()
         current = self.current_style().rounded
         choices = list(ROUNDINGS) + ([current] if current is not None and current not in ROUNDINGS else [])
         action = menu.addAction("Sharp corners", lambda: self.set_rounded(None))
+        action.setToolTip("Corners not rounded")
         action.setCheckable(True)
         action.setChecked(current is None)
         for radius in sorted(choices):
             action = menu.addAction(f"Rounded, {radius:g} mm", lambda radius=radius: self.set_rounded(radius))
             action.setCheckable(True)
             action.setChecked(radius == current)
+            action.setToolTip(f"Corners rounded with a radius of {radius:g} mm")
         menu.addSeparator()
-        menu.addAction("Other…", self._other_rounding)
+        menu.addAction("Other…", self._other_rounding).setToolTip("Any corner radius, in mm")
         return menu
 
     def _round_menu(self) -> None:
@@ -533,7 +595,7 @@ class DrawOverlay(QWidget):
         its shape (its name in the tooltip), the current ones pressed. `menu.choices`: {("start" | "end", tip): button}."""
         theme = self.host.theme()
         accent = getattr(theme, "selection", "#0078d7")
-        menu = QMenu(self)
+        menu = self._menu()
         panel = QWidget(menu)
         grid = QGridLayout(panel)
         grid.setContentsMargins(theme.space_xs * 2, theme.space_xs, theme.space_xs * 2, theme.space_xs)
@@ -566,10 +628,11 @@ class DrawOverlay(QWidget):
 
     def layer_menu(self) -> QMenu:
         """Moving the selected shape in the drawing order (later shapes are drawn on top)."""
-        menu = QMenu(self)
+        menu = self._menu()
         for where, label, key, shift in LAYERS:
             action = menu.addAction(label, lambda where=where: self.restack(where))
             action.setShortcut(("Shift+" if shift else "") + ("PgUp" if key == Qt.Key.Key_PageUp else "PgDown"))
+            action.setToolTip(LAYER_TIPS[where])
         return menu
 
     def _layer_menu(self) -> None:
@@ -586,6 +649,159 @@ class DrawOverlay(QWidget):
     def editable(self) -> bool:
         return self.page is not None and self.page.editable and not self.error
 
+    def resolved(self, shape, depth: int = 0):
+        """The shape as the page shows it: an arrow's pinned ends and a box's pinned sides where their words are;
+        None when a word is not on the page (not rendered yet, or a node the editor cannot find)."""
+        if isinstance(shape, (Rect, Ellipse)) and any(shape.side_pins):
+            sides = list(shape.box) if isinstance(shape, Ellipse) else [shape.x1, shape.y1, shape.x2, shape.y2]
+            for k, pin in enumerate(shape.side_pins):
+                if pin is not None:
+                    box = self.pin_boxes.get(pin.name)
+                    if box is None:
+                        return None
+                    sides[k] = pins.anchor_point(box, pin.anchor)[k % 2]
+            if isinstance(shape, Rect):
+                return replace(shape, x1=sides[0], y1=sides[1], x2=sides[2], y2=sides[3])
+            return g.with_box(shape, *sides)
+        if not isinstance(shape, (Arrow, BlockArrow)) or (shape.pin1 is None and shape.pin2 is None):
+            return shape
+        for pin, keys in ((shape.pin1, ("x1", "y1")), (shape.pin2, ("x2", "y2"))):
+            if pin is None:
+                continue
+            if isinstance(pin, Spot):       # a point of another shape, where that shape is shown
+                target = next((s for _, s in self.drawing.shapes if s.name == pin.name), None)
+                target = self.resolved(target, depth + 1) if target is not None and depth < 8 else None
+                if target is None:
+                    return None
+                x, y = pin.point(*spots.points(target))
+            else:
+                box = self.pin_boxes.get(pin.name)
+                if box is None:
+                    return None
+                x, y = pins.anchor_point(box, pin.anchor)
+            shape = replace(shape, **{keys[0]: x, keys[1]: y})
+        return shape
+
+    def spot_at(self, index: int, x: float, y: float):
+        """The point of another shape nearest (x, y) mm within SPOT_REACH_MM that the end of the shape at `index` can
+        be pinned to: (target index, x code, y code, (x, y)); None without one. Also notes all such points
+        (spot_targets) for painting."""
+        found, self.spot_targets = [], []
+        for k, target in self.drawing.shapes:
+            if k == index or spots.depends_on(self.drawing, index, k):
+                continue
+            shown = self.resolved(target)
+            if shown is None:
+                continue
+            for cx, cy in spots.codes(shown):
+                point = spots.spot_point(shown, cx, cy)
+                self.spot_targets.append(point)
+                found.append((math.hypot(point[0] - x, point[1] - y), (k, cx, cy, point)))
+        near = [f for f in found if f[0] <= SPOT_REACH_MM]
+        return min(near, key=lambda f: f[0])[1] if near else None
+
+    def pin_to_spot(self, index: int, original, shape, handle: str, spot) -> bool:
+        """Commit `shape` (the line or block arrow at `index` with its `handle` end dragged) with that end pinned to
+        the point `spot` (from spot_at) of another shape, which gets a name if it has none; the pinned shape is put
+        after it in the drawing order (see spots.tidy)."""
+        target, cx, cy, (x, y) = spot
+        made = {}
+
+        def change(drawing):
+            if index >= len(drawing.items) or drawing.items[index] != original or target >= len(drawing.items):
+                return drawing
+            name = drawing.items[target].name or spots.new_name(drawing)
+            drawing = drawing.with_item(target, replace(drawing.items[target], name=name))
+            pin = Spot(name, cx, cy)
+            pinned = (replace(shape, x1=x, y1=y, pin1=pin) if handle == "start"
+                      else replace(shape, x2=x, y2=y, pin2=pin))
+            made["shape"] = pinned
+            return drawing.with_item(index, pinned)
+
+        def select(drawing):
+            pinned = made.get("shape")
+            return next((k for k, s in drawing.shapes if pinned is not None and getattr(s, "pins", None) == pinned.pins
+                         and type(s) is type(pinned)), index)
+        return self.commit(change, select)
+
+    def shown_shapes(self, step: int | None) -> list:
+        """(index, shape as the page shows it) of the shapes on reveal step `step` that can be shown."""
+        found = [(i, self.resolved(s)) for i, s in self.drawing.visible_at(step)]
+        return [(i, s) for i, s in found if s is not None]
+
+    def words_ready(self) -> bool:
+        """Whether the page's words are in, to pin to: False while the words of a new render are still being read
+        (True on a SlideMage without page words, where waiting does not help)."""
+        if self.page is None:
+            return False
+        return not hasattr(self.page, "words") or self.page.words is not None
+
+    def word_at(self, x: float, y: float):
+        """The page word an arrow end at the point (mm) is pinned to: the one under it, else the nearest within
+        PIN_REACH_MM (an arrow's tip is usually dropped just below or beside its word), of those whose place in the
+        slide's text is known; None without one or on a SlideMage without page words."""
+        words = getattr(self.page, "words", None) if self.page is not None else None
+        if not words:
+            find = getattr(self.context, "word_at", None)
+            try:
+                word = find(g.mm_to_pt(x), g.mm_to_pt(y)) if find is not None else None
+            except Exception:
+                return None
+            return word if word is not None and word.source is not None else None
+        px, py = g.mm_to_pt(x), g.mm_to_pt(y)
+        reach = g.mm_to_pt(PIN_REACH_MM)
+
+        def gap(word) -> float:
+            x0, y0, x1, y1 = word.box
+            return math.hypot(max(x0 - px, 0, px - x1), max(y0 - py, 0, py - y1))
+
+        near = [(gap(w), w) for w in words if w.source is not None]
+        near = [(d, w) for d, w in near if d <= reach]
+        return min(near, key=lambda pair: pair[0])[1] if near else None
+
+    def pin_end(self, index: int, original, shape, handle: str, word, point: tuple[float, float]) -> bool:
+        """Commit `shape` (the arrow at `index` with its `handle` end dragged) with that end pinned to the page word
+        `word`: the word is wrapped in \\SMTikzword (or the wrapper it is in reused), the end is the node at the
+        anchor nearest `point` (mm), and an arrow without reveal steps shows from the word's first step on."""
+        rendered = self.page.rendered_text or ""
+        box_mm = tuple(g.pt_to_mm(v) for v in word.box)
+        anchor = pins.nearest_anchor(box_mm, *point)
+        chosen: dict = {}
+
+        def text_change(text: str) -> str:
+            span = pins.same_place(rendered, text, *word.source)
+            if span is None:
+                raise ValueError(f"\"{word.text}\" is no longer in the slide's text; render the slide first.")
+            wrapper = pins.wrapper_at(text, *span)
+            if wrapper is None:
+                chosen["name"] = pins.new_name(text)
+                text = pins.wrap(text, span[0], span[1], chosen["name"])
+                chosen["position"] = span[0]
+            else:
+                chosen["name"], chosen["position"] = wrapper.name, wrapper.start
+            chosen["step"] = pins.first_step(text, chosen["position"])
+            return text
+
+        def change(drawing):
+            if index >= len(drawing.items) or drawing.items[index] != original:
+                return drawing
+            x, y = pins.anchor_point(box_mm, anchor)
+            pin = Pin(chosen["name"], anchor)
+            if isinstance(shape, (Rect, Ellipse)):      # the sides the handle moved, on the word's anchor
+                moved = g.HANDLE_SIDES[g.landed_handle(original, handle, x, y)]     # turned over: the other sides
+                pinned = replace(shape, side_pins=tuple(pin if k in moved else old
+                                                        for k, old in enumerate(shape.side_pins)))
+            else:
+                pinned = (replace(shape, x1=x, y1=y, pin1=pin) if handle == "start"
+                          else replace(shape, x2=x, y2=y, pin2=pin))
+            pinned = replace(pinned, reveal=pins.inherited_reveal(pinned.reveal, chosen["step"]))
+            return drawing.with_item(index, pinned)
+
+        if self.commit(change, lambda d: index, text_change):
+            self.pin_boxes.setdefault(chosen["name"], box_mm)
+            return True
+        return False
+
     def selected_shape(self):
         if self.selected is None or self.selected >= len(self.drawing.items):
             return None
@@ -596,18 +812,39 @@ class DrawOverlay(QWidget):
         if self.page is None:
             return None
         rect = self.context.page_rect()
+        if rect[2] > 0 and rect[3] > 0:
+            self._page_rect = rect
+        elif self._rendering:           # no page on show while the render is on its way: where it was
+            rect = self._page_rect
         return g.PageMap(rect, self.page.size_pt) if rect[2] > 0 and rect[3] > 0 else None
 
     def set_tool(self, tool: str) -> None:
         self.tool = tool
+        self.setCursor(Qt.CursorShape.ArrowCursor if tool == "select" else Qt.CursorShape.CrossCursor)
         if tool != "select":
             self.selected = None
         self._sync_palette()
         self.update()
 
     def _page_changed(self, page) -> None:
-        if page is None or self.page is None or page.slide != self.page.slide:
-            self.selected = None
+        # While a render the overlay asked for is on its way the Preview may show no page for a moment: the overlay
+        # keeps the last page, its drawing and the selection, so several changes (fill, then thickness, ...) can be
+        # made in a row without waiting (user, 2026-12-06). Otherwise the selection waits for the same slide to come
+        # back; another slide drops it.
+        if page is None and self.page is not None and self._rendering:
+            self._sync_palette()
+            self.update()
+            return
+        self._rendering = False
+        if page is None:
+            if self.page is not None:
+                self._held = (self.page.slide, self.selected)
+        else:
+            held, self._held = self._held, None
+            if self.page is None:
+                self.selected = held[1] if held is not None and held[0] == page.slide else None
+            elif page.slide != self.page.slide:
+                self.selected = None
         self.page = page
         self.reload()
 
@@ -627,6 +864,14 @@ class DrawOverlay(QWidget):
                     self.rendered = drawing_of(self.page.rendered_text)
                 except BlockError:
                     self.rendered = None
+        # Where the pinned words are: the page's words, once a render has them; until then (a render after a pin
+        # arrives first without its words) the places known so far, so a pinned line stays shown and clickable.
+        if self.page is None or self.page.slide != self._pins_slide:
+            self.pin_boxes = {}
+            self._pins_slide = self.page.slide if self.page is not None else None
+        if self.page is not None:
+            found = pins.boxes(self.page.rendered_text, getattr(self.page, "words", None))
+            self.pin_boxes.update({name: tuple(g.pt_to_mm(v) for v in box) for name, box in found.items()})
         if self.selected is not None and self.selected_shape() is None:
             self.selected = None
         self._sync_palette()
@@ -634,13 +879,35 @@ class DrawOverlay(QWidget):
 
     # -- changing the slide ----------------------------------------------------------------------------------------
 
-    def commit(self, change, select=None) -> bool:
+    def _ends_shown(self, drawing: Drawing) -> Drawing:
+        """The drawing with the ends pinned to other shapes' points where they are shown now, so an end freed when
+        its shape is deleted stays where it was (the coordinates are not written while it is pinned)."""
+        old, self.drawing = self.drawing, drawing
+        try:
+            items = list(drawing.items)
+            for k, item in enumerate(items):
+                if spots.spot_pins(item):
+                    shown = self.resolved(item)
+                    if shown is not None:
+                        items[k] = shown
+            return replace(drawing, items=tuple(items))
+        finally:
+            self.drawing = old
+
+    def commit(self, change, select=None, text_change=None) -> bool:
         """Apply `change(drawing) -> drawing` to the slide's drawing as one edit; `select(drawing)` picks the shape to
-        select afterwards. A refusal is shown, nothing changes."""
+        select afterwards. `text_change(text) -> text` changes the slide's text first (wrapping a word to pin to). A
+        word the plugin wrapped and nothing refers to any more is unwrapped. A refusal is shown, nothing changes."""
         if not self.editable():
             return False
+
+        def edit(text: str) -> str:
+            if text_change is not None:
+                text = text_change(text)
+            return pins.unwrap_unused(with_drawing(text, spots.tidy(change(self._ends_shown(drawing_of(text))))))
+
         try:
-            text = self.host.edit_slide_text(self.page.slide, lambda text: with_drawing(text, change(drawing_of(text))))
+            text = self.host.edit_slide_text(self.page.slide, edit)
             self.drawing = drawing_of(text)
         except Exception as exc:        # a refused edit (frozen, protected, stale file, block changed by hand)
             self.host.show_message(str(exc) or type(exc).__name__, error=True)
@@ -652,8 +919,10 @@ class DrawOverlay(QWidget):
         self.update()
         render = getattr(self.context, "render", None)      # SlideMage 1.2.2-beta.2: show the change on the page soon
         if render is not None:
+            self.page_map()             # notes where the page is, for while none is on show
             try:
                 render()
+                self._rendering = True
             except Exception as exc:
                 self.host.log(f"asking for a render failed: {exc!r}", "warning")
         return True
@@ -862,7 +1131,7 @@ class DrawOverlay(QWidget):
 
     def context_menu(self) -> QMenu:
         """Right-click on the page: cut, copy, paste, delete and the drawing order of the selected shape."""
-        menu = QMenu(self)
+        menu = self._menu()
         selected = self.selected_shape() is not None and self.editable()
         for label, slot, keys, enabled in (
                 ("Cut", self.cut_selected, QKeySequence.StandardKey.Cut, selected),
@@ -884,7 +1153,7 @@ class DrawOverlay(QWidget):
             event.ignore()
             return
         x, y = page.to_mm(event.pos().x(), event.pos().y())
-        visible = self.drawing.visible_at(self.page.step if self.page else None)
+        visible = self.shown_shapes(self.page.step if self.page else None)
         index = g.topmost(visible, x, y, HIT_PX / page.px_per_mm)
         if index is not None:
             self.set_tool("select")
@@ -919,16 +1188,18 @@ class DrawOverlay(QWidget):
             return
         tolerance = HIT_PX / self.page_map().px_per_mm
         x, y = point
+        self.press = point
         if self.tool == "select":
             shape = self.selected_shape()
+            shape = self.resolved(shape) if shape is not None else None
             handle = g.handle_at(shape, x, y, tolerance) if shape is not None else None
             if handle is not None:
                 self.drag = ("handle", self.selected, handle, shape)
             else:
-                visible = self.drawing.visible_at(self.page.step if self.page else None)
+                visible = self.shown_shapes(self.page.step if self.page else None)
                 index = g.topmost(visible, x, y, tolerance)
                 self.selected = index
-                self.drag = ("move", index, (x, y), self.drawing.items[index]) if index is not None else None
+                self.drag = ("move", index, (x, y), dict(visible)[index]) if index is not None else None
             self._sync_palette()
         else:
             self.drag = ("create", KINDS[self.tool], (x, y))
@@ -943,6 +1214,11 @@ class DrawOverlay(QWidget):
         free = bool(event.modifiers() & Qt.KeyboardModifier.AltModifier)
         shift = bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier)
         what = self.drag[0]
+        if what in ("handle", "move") and self.press is not None and self._is_click(x, y):
+            # A click selects: the shape stays as it is (a click on a pinned line or its end must not unpin it).
+            self.hover_word = self.hover_spot = None
+            self.spot_targets = []
+            return self.drag[1], self.drag[-1]
         if what == "create":
             kind, (x1, y1) = self.drag[1], self.drag[2]
             if shift:
@@ -951,6 +1227,23 @@ class DrawOverlay(QWidget):
             return None, shape if free else g.snapped(shape)
         if what == "handle":
             index, handle, shape = self.drag[1:]
+            self.hover_word = None
+            ctrl = bool(event.modifiers() & Qt.KeyboardModifier.ControlModifier)
+            pinning = DrawOverlay.pin_words != ctrl         # Ctrl does the opposite of the pin button
+            can_pin = ((isinstance(shape, (Arrow, BlockArrow)) and handle in ("start", "end"))
+                       or isinstance(shape, (Rect, Ellipse)))
+            self.hover_spot, self.spot_targets = None, []
+            if pinning and not shift and isinstance(shape, (Arrow, BlockArrow)) and handle in ("start", "end"):
+                self.hover_spot = self.spot_at(index, x, y)
+                if self.hover_spot is not None:     # the end sits on the other shape's point
+                    return index, g.drag_handle(shape, handle, *self.hover_spot[3])
+            self.pin_waits = can_pin and pinning and not shift and not self.words_ready()
+            if can_pin and pinning and not shift:
+                self.hover_word = self.word_at(x, y)
+            if self.hover_word is not None:     # the end sits on the word's anchor nearest the pointer
+                box = tuple(g.pt_to_mm(v) for v in self.hover_word.box)
+                ax, ay = pins.anchor_point(box, pins.nearest_anchor(box, x, y))
+                return index, g.drag_handle(shape, handle, ax, ay)
             if shift and isinstance(shape, (Arrow, BlockArrow)) and handle in ("start", "end"):
                 fixed = (shape.x2, shape.y2) if handle == "start" else (shape.x1, shape.y1)
                 x, y = g.constrained(fixed[0], fixed[1], x, y, Arrow)
@@ -962,8 +1255,19 @@ class DrawOverlay(QWidget):
             dx, dy = g.snap(dx), g.snap(dy)
         return index, g.moved(shape, dx, dy)
 
+    def toggle_pinning(self) -> None:
+        """Turn pinning line ends to words off or on (the pin button, P)."""
+        DrawOverlay.pin_words = not DrawOverlay.pin_words
+        self._sync_palette()
+
+    def _is_click(self, x: float, y: float) -> bool:
+        """Whether the pointer is still within a click's wobble of where the button went down."""
+        page = self.page_map()
+        return page is not None and math.hypot(x - self.press[0], y - self.press[1]) * page.px_per_mm < CLICK_PX
+
     def mouseMoveEvent(self, event) -> None:
         if self.drag is not None:
+            self.pointer = event.position()
             self.preview = self._dragged(event)
             self.update()
 
@@ -971,11 +1275,22 @@ class DrawOverlay(QWidget):
         if self.drag is None or event.button() != Qt.MouseButton.LeftButton:
             return
         result, drag = self._dragged(event), self.drag
+        word, self.hover_word = self.hover_word, None
+        spot, self.hover_spot, self.spot_targets = self.hover_spot, None, []
+        self.pin_waits, self.pointer = False, None
         self.drag = self.preview = None
         if result is None:
             self.update()
             return
         index, shape = result
+        if spot is not None and drag[0] == "handle" and index < len(self.drawing.items):
+            self.pin_to_spot(index, drag[-1], shape, drag[2], spot)
+            self.update()
+            return
+        if word is not None and drag[0] == "handle" and index < len(self.drawing.items):
+            self.pin_end(index, drag[-1], shape, drag[2], word, self._mm(event) or (0.0, 0.0))
+            self.update()
+            return
         if drag[0] == "create":
             x1, y1 = drag[2]
             point = self._mm(event)
@@ -1012,6 +1327,9 @@ class DrawOverlay(QWidget):
             if key == shortcut and not mods & ~Qt.KeyboardModifier.ShiftModifier:
                 self.set_tool(tool)
                 return
+        if key == Qt.Key.Key_P and not mods:
+            self.toggle_pinning()
+            return
         if key in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace):
             self.delete_selected()
             return
@@ -1045,10 +1363,19 @@ class DrawOverlay(QWidget):
             later = step is not None and shape.reveal is not None and not shape.reveal.shows(step)
             if self._shown_by_image(shape) and not later:
                 continue
-            self._paint_shape(painter, page, shape, 70 if later else 200)
+            shown = self.resolved(shape)
+            if shown is not None:
+                self._paint_shape(painter, page, shown, 70 if later else 200)
+        if self.hover_word is not None:
+            self._paint_word(painter, page, self.hover_word)
+        if self.spot_targets:
+            self._paint_spots(painter, page)
+        if self.pin_waits and self.pointer is not None:
+            self._paint_hint(painter, self.pointer, PIN_WAIT_TIP)
         if self.preview is not None:
             self._paint_shape(painter, page, self.preview[1], 230)
         shape = self.preview[1] if self.preview is not None and self.preview[0] == self.selected else self.selected_shape()
+        shape = self.resolved(shape) if shape is not None else None
         if shape is not None and self.tool == "select":
             self._paint_handles(painter, page, shape)
         painter.end()
@@ -1077,11 +1404,21 @@ class DrawOverlay(QWidget):
                 painter.drawPath(rounded_path(points, radius))
             else:
                 painter.drawPolygon(points)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(color)
+            for pin, at in ((shape.pin1, (shape.x1, shape.y1)), (shape.pin2, (shape.x2, shape.y2))):
+                if pin is not None:
+                    painter.drawEllipse(QPointF(*page.to_px(*at)), PIN_DOT_PX / 2, PIN_DOT_PX / 2)
             return
         if isinstance(shape, Arrow):
             start, end = QPointF(*page.to_px(shape.x1, shape.y1)), QPointF(*page.to_px(shape.x2, shape.y2))
             paint_arrow(painter, start, end, page.rect[2] / page.size_pt[0], line_pt, shape.start, shape.end, color,
                         pen.style())
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(color)
+            for pin, at in ((shape.pin1, start), (shape.pin2, end)):
+                if pin is not None:
+                    painter.drawEllipse(at, PIN_DOT_PX / 2, PIN_DOT_PX / 2)
             return
         left, top, right, bottom = shape.box
         x1, y1 = page.to_px(left, top)
@@ -1093,6 +1430,47 @@ class DrawOverlay(QWidget):
             painter.drawRoundedRect(rect, radius, radius)
         else:
             painter.drawRect(rect)
+        dots = pinned_handles(shape.side_pins)
+        if dots:
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(color)
+            places = g.handles(shape)
+            for name in dots:
+                painter.drawEllipse(QPointF(*page.to_px(*places[name])), PIN_DOT_PX / 2, PIN_DOT_PX / 2)
+
+    def _paint_spots(self, painter: QPainter, page: g.PageMap) -> None:
+        """The points of other shapes a dragged end can be pinned to: small rings, the one it would be pinned to
+        filled."""
+        color = QColor(self.host.theme().selection)
+        painter.setPen(QPen(color, 1.2))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        for point in self.spot_targets:
+            painter.drawEllipse(QPointF(*page.to_px(*point)), SPOT_PX, SPOT_PX)
+        if self.hover_spot is not None:
+            painter.setBrush(color)
+            painter.drawEllipse(QPointF(*page.to_px(*self.hover_spot[3])), SPOT_PX + 1, SPOT_PX + 1)
+
+    def _paint_hint(self, painter: QPainter, at: QPointF, text: str) -> None:
+        """A small note beside the pointer."""
+        theme = self.host.theme()
+        metrics = painter.fontMetrics()
+        box = QRectF(at.x() + 16, at.y() + 16, metrics.horizontalAdvance(text) + 12, metrics.height() + 6)
+        painter.setPen(QPen(QColor(theme.line), 1))
+        painter.setBrush(QColor(theme.surface))
+        painter.drawRoundedRect(box, 4, 4)
+        painter.setPen(QColor(theme.text))
+        painter.drawText(box, Qt.AlignmentFlag.AlignCenter, text)
+
+    def _paint_word(self, painter: QPainter, page: g.PageMap, word) -> None:
+        """The outline of the word a dragged arrow end would be pinned to."""
+        x0, y0, x1, y1 = (g.pt_to_mm(v) for v in word.box)
+        left, top = page.to_px(x0, y0)
+        right, bottom = page.to_px(x1, y1)
+        color = QColor(self.host.theme().selection)
+        painter.setPen(QPen(color, 1.5))
+        color.setAlpha(40)
+        painter.setBrush(color)
+        painter.drawRoundedRect(QRectF(left - 2, top - 1, right - left + 4, bottom - top + 2), 3, 3)
 
     def _paint_handles(self, painter: QPainter, page: g.PageMap, shape) -> None:
         theme = self.host.theme()
