@@ -11,7 +11,7 @@ from types import SimpleNamespace
 import pytest
 
 from tikz_draw import geometry as g, pins
-from tikz_draw.model import Arrow, Pin, Reveal
+from tikz_draw.model import Arrow, Ellipse, Pin, Rect, Reveal
 from tikz_draw.tikz_read import read_line
 from tikz_draw.tikz_write import write_line
 
@@ -257,4 +257,42 @@ def test_the_pin_button_p_and_ctrl_switch_pinning(qapp):
         assert "(10,60) -- (tdw1.south)" in host.text
     finally:
         DrawOverlay.pin_words = True
+        widget.close()
+
+
+def test_a_rectangle_corner_and_an_ellipse_side_dragged_onto_words_are_pinned(qapp):
+    """A rectangle's corner handle dropped on a word pins both its sides there, a side handle of an ellipse only that
+    side; another handle dragged keeps the pins of the sides it does not move, and moving the shape frees them."""
+    text = with_drawing(TEXT, drawing_of(TEXT).adding(Rect(10, 40, 40, 60)).adding(Ellipse(100, 60, 10, 5)))
+    words = [word(text, "revenue", 20), word(text, "costs", 70)]
+    widget, host = pinned_overlay(qapp, text, words)
+    try:
+        widget.selected = 0
+        widget._sync_palette()
+        assert widget.pin_button.isVisible()            # a rectangle can be pinned too
+        drag(widget, px(40, 40), px(34.5, 25.5))        # the top right corner onto "revenue", at its south east
+        assert "SMTikzword{tdw1}{revenue}" in host.text
+        rect = drawing_of(host.text).items[0]
+        assert rect.side_pins == (None, Pin("tdw1", "south east"), Pin("tdw1", "south east"), None)
+        assert "(10,0 |- tdw1.south east) rectangle (tdw1.south east |- 0,60)" in host.text
+        shown = widget.resolved(rect)
+        assert (shown.x2, shown.y1) == pytest.approx((34, 25)) and (shown.x1, shown.y2) == (10, 60)
+
+        widget.selected = 0
+        drag(widget, px(10, 60), px(5, 65))             # the free corner: the pinned one stays
+        rect = drawing_of(host.text).items[0]
+        assert rect.side_pins[1:3] == (Pin("tdw1", "south east"),) * 2 and (rect.x1, rect.y2) == (5, 65)
+
+        widget.selected = 1
+        drag(widget, px(110, 60), px(70, 22.5))         # the ellipse's right side onto "costs", at its west
+        ellipse = drawing_of(host.text).items[1]
+        assert ellipse.side_pins == (None, None, Pin("tdw2", "west"), None)
+        assert "let \\p1 = (90,55), \\p2 = (tdw2.west |- 0,65) in" in host.text
+        assert widget.resolved(ellipse).box == pytest.approx((90, 55, 70, 65))
+
+        widget.selected = 0
+        drag(widget, px(20, 50), px(25, 50))            # moving the rectangle frees it; "revenue" is unwrapped
+        assert drawing_of(host.text).items[0].side_pins == (None,) * 4
+        assert "SMTikzword{tdw1}" not in host.text and "SMTikzword{tdw2}{costs}" in host.text
+    finally:
         widget.close()

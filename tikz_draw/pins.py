@@ -106,9 +106,10 @@ def unwrap(text: str, name: str) -> str:
 
 
 def _referred(text: str, wrapper: Wrapper) -> bool:
-    """Whether anything other than the wrapper itself names its node: "(tdw1)", "(tdw1.south)"."""
+    """Whether anything other than the wrapper itself names its node: "(tdw1)", "(tdw1.south)", "(20,0 |-
+    tdw1.south)"."""
     rest = text[:wrapper.start] + text[wrapper.end:]
-    return re.search(rf"\(\s*{re.escape(wrapper.name)}\s*[.)]", rest) is not None
+    return re.search(rf"[(|-]\s*{re.escape(wrapper.name)}\s*[.)]", rest) is not None
 
 
 def unwrap_unused(text: str) -> str:

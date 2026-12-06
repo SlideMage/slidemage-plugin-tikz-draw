@@ -157,6 +157,15 @@ def handle_at(shape: Shape, x: float, y: float, tolerance: float) -> str | None:
     return min(near)[1] if near else None
 
 
+# The sides of a box (left, top, right, bottom) each box handle moves.
+HANDLE_SIDES = {"nw": (0, 1), "n": (1,), "ne": (2, 1), "e": (2,), "se": (2, 3), "s": (3,), "sw": (0, 3), "w": (0,)}
+
+
+def with_box(shape: Shape, left: float, top: float, right: float, bottom: float) -> Shape:
+    """A rectangle or ellipse with this box (mm), its side pins kept."""
+    return _with_box(shape, left, top, right, bottom)
+
+
 def _with_box(shape: Shape, left: float, top: float, right: float, bottom: float) -> Shape:
     if isinstance(shape, Ellipse):
         return replace(shape, cx=(left + right) / 2, cy=(top + bottom) / 2, rx=(right - left) / 2,
@@ -189,6 +198,9 @@ def drag_handle(shape: Shape, handle: str, x: float, y: float) -> Shape:
         raise ValueError(f"a block arrow has no handle {handle!r}")
     if handle not in HANDLES:
         raise ValueError(f"unknown handle {handle!r}")
+    # The sides the handle moves leave their words (the overlay pins them again on one); the others stay pinned.
+    side_pins = tuple(None if k in HANDLE_SIDES[handle] else pin for k, pin in enumerate(shape.side_pins))
+    shape = replace(shape, side_pins=side_pins)
     left, top, right, bottom = shape.box
     if "w" in handle:
         left = min(x, right - MIN_SIZE_MM)
@@ -202,9 +214,11 @@ def drag_handle(shape: Shape, handle: str, x: float, y: float) -> Shape:
 
 
 def moved(shape: Shape, dx: float, dy: float) -> Shape:
-    """The shape moved by (dx, dy) mm. An arrow's pinned ends leave their words: it moves as a whole."""
+    """The shape moved by (dx, dy) mm. Pinned ends and sides leave their words: it moves as a whole."""
     if isinstance(shape, Ellipse):
-        return replace(shape, cx=shape.cx + dx, cy=shape.cy + dy)
+        return replace(shape, cx=shape.cx + dx, cy=shape.cy + dy, side_pins=(None,) * 4)
+    if isinstance(shape, Rect):
+        shape = replace(shape, side_pins=(None,) * 4)
     if isinstance(shape, Arrow):
         shape = replace(shape, pin1=None, pin2=None)
     return replace(shape, x1=shape.x1 + dx, y1=shape.y1 + dy, x2=shape.x2 + dx, y2=shape.y2 + dy)

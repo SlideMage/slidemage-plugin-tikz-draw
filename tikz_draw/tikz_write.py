@@ -64,12 +64,34 @@ def options(item: Item) -> list[str]:
     return found + list(style.extra)
 
 
+# The ellipse between the corners \\p1 and \\p2 of a "let" path, its radii half the box (TeX points, with units).
+ELLIPSE_BETWEEN = "($(\\p1)!0.5!(\\p2)$) ellipse [x radius={abs(\\x2-\\x1)/2}, y radius={abs(\\y2-\\y1)/2}]"
+
+
+def corner(x: float, x_pin, y: float, y_pin) -> str:
+    """A box corner: "(20,30)"; on a node "(tdw1.south east)"; with only its x or its y on a node, TikZ's |- point:
+    "(tdw1.east |- 0,30)" (x of the node, y 30), "(20,0 |- tdw1.south)" (x 20, y of the node)."""
+    if x_pin is None and y_pin is None:
+        return f"({fmt(x)},{fmt(y)})"
+    if x_pin is not None and x_pin == y_pin:
+        return x_pin.ref()
+    first = x_pin.inner() if x_pin is not None else f"{fmt(x)},0"
+    second = y_pin.inner() if y_pin is not None else f"0,{fmt(y)}"
+    return f"({first} |- {second})"
+
+
 def draw_command(item: Item) -> str:
     """The shape's \\draw command, without a reveal wrapper."""
     opts = options(item)
     head = "\\draw" + (f"[{', '.join(opts)}]" if opts else "")
     if isinstance(item, Rect):
-        path = f"({fmt(item.x1)},{fmt(item.y1)}) rectangle ({fmt(item.x2)},{fmt(item.y2)})"
+        p = item.side_pins
+        path = f"{corner(item.x1, p[0], item.y1, p[1])} rectangle {corner(item.x2, p[2], item.y2, p[3])}"
+    elif isinstance(item, Ellipse) and any(item.side_pins):
+        # A side on a node: the box's corners as points, the ellipse in their middle (calc, which SlideMage loads).
+        (left, top, right, bottom), p = item.box, item.side_pins
+        path = (f"let \\p1 = {corner(left, p[0], top, p[1])}, \\p2 = {corner(right, p[2], bottom, p[3])} in "
+                f"{ELLIPSE_BETWEEN}")
     elif isinstance(item, Ellipse):
         path = f"({fmt(item.cx)},{fmt(item.cy)}) ellipse [x radius={fmt(item.rx)}, y radius={fmt(item.ry)}]"
     elif isinstance(item, Arrow):

@@ -151,8 +151,15 @@ def reveal_for(steps: set[int], last: int, keep: Reveal | None = None) -> Reveal
     return Reveal(tuple((a, b) for a, b in runs), "deckonly")
 
 
+NO_SIDE_PINS = (None, None, None, None)
+
+
 @dataclass(frozen=True)
 class Rect:
+    """A rectangle between corners (x1, y1) and (x2, y2). `side_pins` (left, top, right, bottom) pins a side to a
+    node: x1, y1, x2, y2 are then the left, top, right and bottom sides, and a pinned one is only where the editor
+    last showed it (not compared, not written)."""
+
     x1: float
     y1: float
     x2: float
@@ -160,6 +167,23 @@ class Rect:
     style: Style = field(default_factory=Style)
     reveal: Reveal | None = None
     line: str | None = field(default=None, compare=False)    # as read; written back while it still reads as this
+    side_pins: tuple = NO_SIDE_PINS
+
+    def _sides(self) -> tuple[float, float, float, float]:
+        return self.x1, self.y1, self.x2, self.y2
+
+    def _key(self) -> tuple:
+        free = tuple(None if pin is not None else value for value, pin in zip(self._sides(), self.side_pins))
+        return free, self.style, self.reveal, self.side_pins
+
+    def __eq__(self, other) -> bool:
+        """Equal when written alike: a pinned side's place does not count, a free side's does."""
+        if type(other) is not type(self):
+            return NotImplemented
+        return self._key() == other._key()
+
+    def __hash__(self) -> int:
+        return hash((self.style, self.reveal, self.side_pins))
 
     @property
     def box(self) -> tuple[float, float, float, float]:
@@ -169,6 +193,9 @@ class Rect:
 
 @dataclass(frozen=True)
 class Ellipse:
+    """An ellipse around (cx, cy). `side_pins` (left, top, right, bottom) pins a side of its box to a node; a pinned
+    side is only where the editor last showed it (not compared, not written)."""
+
     cx: float
     cy: float
     rx: float
@@ -176,6 +203,23 @@ class Ellipse:
     style: Style = field(default_factory=Style)
     reveal: Reveal | None = None
     line: str | None = field(default=None, compare=False)    # as read; written back while it still reads as this
+    side_pins: tuple = NO_SIDE_PINS
+
+    def _sides(self) -> tuple[float, float, float, float]:
+        return self.box
+
+    def _key(self) -> tuple:
+        free = tuple(None if pin is not None else value for value, pin in zip(self._sides(), self.side_pins))
+        return free, self.style, self.reveal, self.side_pins
+
+    def __eq__(self, other) -> bool:
+        """Equal when written alike: a pinned side's place does not count, a free side's does."""
+        if type(other) is not type(self):
+            return NotImplemented
+        return self._key() == other._key()
+
+    def __hash__(self) -> int:
+        return hash((self.style, self.reveal, self.side_pins))
 
     @property
     def box(self) -> tuple[float, float, float, float]:
@@ -204,7 +248,11 @@ class Pin:
 
     def ref(self) -> str:
         """The end as TikZ writes it: "(tdw1.south)", "(tdw1)"."""
-        return f"({self.name}.{self.anchor})" if self.anchor else f"({self.name})"
+        return f"({self.inner()})"
+
+    def inner(self) -> str:
+        """The node without parentheses, as in "(tdw1.east |- 0,30)": "tdw1.east", "tdw1"."""
+        return f"{self.name}.{self.anchor}" if self.anchor else self.name
 
 
 @dataclass(frozen=True)

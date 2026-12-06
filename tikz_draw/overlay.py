@@ -130,6 +130,17 @@ def new_shape(kind: type, x1: float, y1: float, x2: float, y2: float, style: Sty
     return Rect(*Rect(x1, y1, x2, y2).box, style)
 
 
+def pinned_handles(side_pins) -> list[str]:
+    """The handles of a box to mark as pinned: a corner whose two sides are on the same node, else the middle of
+    each pinned side."""
+    corners = [c for c in ("nw", "ne", "se", "sw")
+               if side_pins[g.HANDLE_SIDES[c][0]] is not None
+               and side_pins[g.HANDLE_SIDES[c][0]] == side_pins[g.HANDLE_SIDES[c][1]]]
+    covered = {k for c in corners for k in g.HANDLE_SIDES[c]}
+    return corners + [s for s, k in (("w", 0), ("n", 1), ("e", 2), ("s", 3))
+                      if side_pins[k] is not None and k not in covered]
+
+
 def default_shape(kind: type, x: float, y: float, style: Style, tips: tuple[str, str] = NO_TIPS):
     """The shape a click at (x, y) makes: 30 x 15 mm from there, a line 20 mm long to the right."""
     if kind is Arrow:
@@ -378,7 +389,7 @@ class DrawOverlay(QWidget):
         # nothing selected, all of them: they set what new shapes get).
         kind = type(selected) if selected is not None else KINDS.get(self.tool)
         self.tip_button.setVisible(kind in (None, Arrow))
-        self.pin_button.setVisible(isinstance(selected, Arrow))      # only for a line that can be pinned
+        self.pin_button.setVisible(isinstance(selected, (Arrow, Rect, Ellipse)))     # only for a shape that can be pinned
         if hasattr(self.pin_button, "set_active"):
             self.pin_button.set_active(DrawOverlay.pin_words)
         self.pin_button.setToolTip(PIN_TIP if DrawOverlay.pin_words else PIN_OFF_TIP)
@@ -614,8 +625,19 @@ class DrawOverlay(QWidget):
         return self.page is not None and self.page.editable and not self.error
 
     def resolved(self, shape):
-        """The shape as the page shows it: an arrow's pinned ends where their words are; None when a word is not on
-        the page (not rendered yet, or a node the editor cannot find)."""
+        """The shape as the page shows it: an arrow's pinned ends and a box's pinned sides where their words are;
+        None when a word is not on the page (not rendered yet, or a node the editor cannot find)."""
+        if isinstance(shape, (Rect, Ellipse)) and any(shape.side_pins):
+            sides = list(shape.box) if isinstance(shape, Ellipse) else [shape.x1, shape.y1, shape.x2, shape.y2]
+            for k, pin in enumerate(shape.side_pins):
+                if pin is not None:
+                    box = self.pin_boxes.get(pin.name)
+                    if box is None:
+                        return None
+                    sides[k] = pins.anchor_point(box, pin.anchor)[k % 2]
+            if isinstance(shape, Rect):
+                return replace(shape, x1=sides[0], y1=sides[1], x2=sides[2], y2=sides[3])
+            return g.with_box(shape, *sides)
         if not isinstance(shape, Arrow) or (shape.pin1 is None and shape.pin2 is None):
             return shape
         for pin, keys in ((shape.pin1, ("x1", "y1")), (shape.pin2, ("x2", "y2"))):
@@ -684,8 +706,13 @@ class DrawOverlay(QWidget):
                 return drawing
             x, y = pins.anchor_point(box_mm, anchor)
             pin = Pin(chosen["name"], anchor)
-            pinned = (replace(shape, x1=x, y1=y, pin1=pin) if handle == "start"
-                      else replace(shape, x2=x, y2=y, pin2=pin))
+            if isinstance(shape, (Rect, Ellipse)):      # the sides the handle moved, on the word's anchor
+                moved = g.HANDLE_SIDES[handle]
+                pinned = replace(shape, side_pins=tuple(pin if k in moved else old
+                                                        for k, old in enumerate(shape.side_pins)))
+            else:
+                pinned = (replace(shape, x1=x, y1=y, pin1=pin) if handle == "start"
+                          else replace(shape, x2=x, y2=y, pin2=pin))
             pinned = replace(pinned, reveal=pins.inherited_reveal(pinned.reveal, chosen["step"]))
             return drawing.with_item(index, pinned)
 
@@ -1093,7 +1120,8 @@ class DrawOverlay(QWidget):
             self.hover_word = None
             ctrl = bool(event.modifiers() & Qt.KeyboardModifier.ControlModifier)
             pinning = DrawOverlay.pin_words != ctrl         # Ctrl does the opposite of the pin button
-            if isinstance(shape, Arrow) and handle in ("start", "end") and pinning and not shift:
+            can_pin = (isinstance(shape, Arrow) and handle in ("start", "end")) or isinstance(shape, (Rect, Ellipse))
+            if can_pin and pinning and not shift:
                 self.hover_word = self.word_at(x, y)
             if self.hover_word is not None:     # the end sits on the word's anchor nearest the pointer
                 box = tuple(g.pt_to_mm(v) for v in self.hover_word.box)
@@ -1269,6 +1297,13 @@ class DrawOverlay(QWidget):
             painter.drawRoundedRect(rect, radius, radius)
         else:
             painter.drawRect(rect)
+        dots = pinned_handles(shape.side_pins)
+        if dots:
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(color)
+            places = g.handles(shape)
+            for name in dots:
+                painter.drawEllipse(QPointF(*page.to_px(*places[name])), PIN_DOT_PX / 2, PIN_DOT_PX / 2)
 
     def _paint_word(self, painter: QPainter, page: g.PageMap, word) -> None:
         """The outline of the word a dragged arrow end would be pinned to."""

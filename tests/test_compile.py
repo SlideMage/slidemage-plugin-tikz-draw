@@ -203,3 +203,38 @@ def test_an_arrow_pinned_to_a_word_follows_it_when_the_text_reflows(render):
     start, moved, later = end_and_word(slide("and rises and rises "))
     assert later[0] > costs[0] + 20                                 # the word moved right
     assert moved[0] == pytest.approx((later[0] + later[2]) / 2 * MM, abs=0.3)
+
+
+def test_a_rectangle_corner_and_an_ellipse_side_pinned_to_words_follow_them(render):
+    """A rectangle from a fixed corner to (tdw1.south east) and an ellipse whose right side is on (tdw2.west), the
+    words "costs" and "stay" wrapped: each pinned corner or side sits at its word, and after words are added before
+    them (the words move right) they follow, the free corner and sides staying where they are."""
+    from tikz_draw import pins
+    from tikz_draw.model import Pin
+
+    def slide(before):
+        text = SLIDE.replace("Some text.", f"The revenue rises {before}while the costs stay flat.")
+        start = text.index("costs")
+        text = pins.wrap(text, start, start + 5, "tdw1")
+        start = text.index("stay")
+        text = pins.wrap(text, start, start + 4, "tdw2")
+        a, b = Pin("tdw1", "south east"), Pin("tdw2", "west")
+        return with_drawing(text, Drawing((Rect(10, 70, 0, 0, side_pins=(None, None, a, a)),
+                                           Ellipse(0, 50, 0, 5, side_pins=(None, None, b, None)))))
+
+    def boxes_and_words(text):
+        (drawings, words), = render(text)
+        red = [d for d in drawings if d.get("color") and near(d["color"], RED)]
+        assert len(red) == 2, red
+        found = {w[4]: w for w in words}
+        return [tuple(v * MM for v in d["rect"]) for d in red], found["costs"], found["stay"]
+
+    text = slide("")
+    assert "(10,70) rectangle (tdw1.south east)" in text and "\\p2 = (tdw2.west |- 0,55)" in text
+    for before in ("", "and rises and rises "):
+        (rect, ellipse), costs, stay = boxes_and_words(slide(before))
+        assert rect[0] == pytest.approx(10, abs=0.3) and rect[3] == pytest.approx(70, abs=0.3)   # the free corner
+        assert rect[2] == pytest.approx(costs[2] * MM, abs=0.3)                                 # at the word's foot
+        assert costs[1] * MM < rect[1] <= costs[3] * MM + 0.5
+        assert ellipse[2] == pytest.approx(stay[0] * MM, abs=0.3)                               # right side at "stay"
+        assert ellipse[1] == pytest.approx(45, abs=0.3) and ellipse[3] == pytest.approx(55, abs=0.3)

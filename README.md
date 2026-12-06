@@ -34,9 +34,13 @@ millimetres from the page's top-left corner, which you can edit by hand; the nex
   nothing points at any more is unwrapped. A line with no reveal steps pinned to a word that appears on a later step
   (`\deckreveal[2]{...}`, `\visible<2->{...}`, `\item<2->`) appears from that step too. Lines you write by hand to
   any `\SMTikzword` or `\SMTikzmark` node are shown as pinned. An end dropped within 3 mm of a word (just
-  below or beside it) is pinned to the nearest one. The pin button, shown while a line is selected, or the P key
-  turns pinning off and on; holding Ctrl while dragging does the opposite for that drag (places the end freely, or
-  pins it while pinning is off). Shift never pins.
+  below or beside it) is pinned to the nearest one. Rectangles and ellipses pin the same way: a
+  corner handle dropped on a word puts both its sides there (`(tdw1.south east)`), a side handle only that side
+  (`(20,0 |- tdw1.south)`); an ellipse with a pinned side is written as a `let` path between its box's corners
+  (calc). Dragging a handle frees only the sides it moves; moving the whole shape frees all. Pinned corners and sides
+  have a dot. The pin button, shown while a line, rectangle or ellipse is selected, or the P key turns pinning off
+  and on; holding Ctrl while dragging does the opposite for that drag (places the handle freely, or pins it while
+  pinning is off). Shift never pins.
   Needs SlideMage 1.2.2-beta.2 or later (the page's words).
 - **Drawing order:** later shapes lie on top of earlier ones. Move the selected shape with the order button: Bring
   forward (PgUp) or Send backward (PgDn) one step at a time, Bring to front (Shift+PgUp) or Send to back

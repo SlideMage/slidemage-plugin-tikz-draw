@@ -19,7 +19,11 @@ TO_MM = {"": 1.0, "mm": 1.0, "cm": 10.0, "in": 25.4, "bp": 25.4 / 72, "pt": 25.4
 NUMBER = r"-?(?:\d+\.?\d*|\.\d+)"
 LENGTH = rf"({NUMBER})\s*(mm|cm|in|bp|pt)?"
 POINT = rf"\(\s*{LENGTH}\s*,\s*{LENGTH}\s*\)"
-RECT_RE = re.compile(rf"{POINT}\s*rectangle\s*{POINT}\s*\Z")
+RECT_RE = re.compile(r"(\([^()]*\))\s*rectangle\s*(\([^()]*\))\s*\Z")
+# The ellipse tikz_write writes for one with a side on a node.
+LET_ELLIPSE_RE = re.compile(r"let\s*\\p1\s*=\s*(\([^()]*\))\s*,\s*\\p2\s*=\s*(\([^()]*\))\s*in\s*"
+                            r"\(\$\(\\p1\)!0?\.5!\(\\p2\)\$\)\s*ellipse\s*\[\s*x radius\s*=\s*"
+                            r"\{abs\(\\x2-\\x1\)/2\}\s*,\s*y radius\s*=\s*\{abs\(\\y2-\\y1\)/2\}\s*\]\s*\Z")
 ARROW_RE = re.compile(rf"{POINT}\s*--\s*{POINT}\s*\Z")
 # A line with an end on a named node: "(tdw1.south) -- (80,40)", "(a) -- (b.north east)".
 ENDS_RE = re.compile(r"(\([^()]*\))\s*--\s*(\([^()]*\))\s*\Z")
@@ -163,6 +167,19 @@ def _end(text: str) -> tuple[float, float, Pin | None] | None:
     return None
 
 
+def _corner(text: str):
+    """A box corner: (x, x pin, y, y pin), a pin None for a number; None for anything else. "(20,30)", "(tdw1.south
+    east)", "(tdw1.east |- 0,30)", "(20,0 |- tdw1.south)", "(tdw1.east |- tdw2.south)"."""
+    inner = text.strip()[1:-1]
+    if "|-" not in inner:
+        end = _end(text)
+        return None if end is None else (end[0], end[2], end[1], end[2])
+    first, second = (_end(f"({part.strip()})") for part in inner.split("|-", 1))
+    if first is None or second is None:
+        return None
+    return first[0], first[2], second[1], second[2]
+
+
 def _shape(command: str, reveal: Reveal | None, line: str) -> Item | None:
     parts = _draw_parts(command)
     if parts is None:
@@ -187,8 +204,21 @@ def _shape(command: str, reveal: Reveal | None, line: str) -> Item | None:
         found = block_arrow_from(points)
         return BlockArrow(*found, style, reveal, line) if found is not None else None
     if match := RECT_RE.match(path):
-        (x1, y1), (x2, y2) = _point(match.groups(), 0), _point(match.groups(), 4)
-        return Rect(x1, y1, x2, y2, style, reveal, line)
+        first, second = _corner(match.group(1)), _corner(match.group(2))
+        if first is None or second is None:
+            return None
+        return Rect(first[0], first[2], second[0], second[2], style, reveal, line,
+                    side_pins=(first[1], first[3], second[1], second[3]))
+    if match := LET_ELLIPSE_RE.match(path):
+        first, second = _corner(match.group(1)), _corner(match.group(2))
+        if first is None or second is None:
+            return None
+        left, top, right, bottom = first[0], first[2], second[0], second[2]
+        # A pinned side has no place yet: it takes the opposite side's, so the free sides keep theirs in the box.
+        left, right = (right if first[1] else left), (left if second[1] and not first[1] else right)
+        top, bottom = (bottom if first[3] else top), (top if second[3] and not first[3] else bottom)
+        return Ellipse((left + right) / 2, (top + bottom) / 2, abs(right - left) / 2, abs(bottom - top) / 2, style,
+                       reveal, line, side_pins=(first[1], first[3], second[1], second[3]))
     radii = None
     if match := ELLIPSE_AND_RE.match(path):
         g = match.groups()
