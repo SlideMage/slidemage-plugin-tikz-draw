@@ -8,6 +8,20 @@ millimetres from the page's top-left corner, which you can edit by hand; the nex
   drag (a block arrow from its tail to its point), or click for a default size. Positions snap to 0.5 mm; hold Shift for a square, a circle or a straight line, Alt to place freely.
 - **Change** a shape with Select (V): drag it to move it, drag a handle to resize it (past the opposite side
   it turns the box over), nudge it 1 mm with the arrow keys (5 mm with Shift), remove it with Delete.
+- **Text in shapes:** a rectangle, an ellipse or a block arrow can hold text: select it and click the Text button,
+  or double-click it. One line per line; a bare %, # or & is escaped for you, and LaTeX works (`$x^2$`,
+  `\textbf{...}`). It is written as a node in the shape's middle, `($(20,30)!0.5!(60,50)$) node[align=center,
+  text width=36mm] {...}`, wrapping at the shape's width less 2 mm a side (for a shape with a pinned side or end TikZ works the width out:
+  `text width={max(5mm,abs(\x2-\x1)-4mm)}`, a rectangle's corners first put in `\p1` and `\p2` by a `let`). A see-through fill leaves the text opaque.
+  The text dialog also sets the text's colour (the outline's by default, any colour of the colour menu, or a custom
+  one), size (LaTeX's \tiny to \Huge) and line spacing (0.8 to double), and whether it wraps at the shape's width (on by default; off, it breaks
+  only at your line breaks, which suits an ellipse). Ctrl+B and Ctrl+I put the selection in \textbf{} or
+  \textit{}. Written as `text=...` and `font=\small\linespread{1.5}\selectfont` in the node's options.
+- **Right-click menu:** besides cut, copy, paste, delete and the drawing order, it offers everything the shape can
+  carry: line colour, thickness, line style, arrow tips (lines), fill and transparency and corner rounding (where they
+  apply), Text…, and with text its colour, size, line spacing and wrapping.
+- **Line styles:** solid, or TikZ's dashed, densely dashed, loosely dashed, dotted, densely dotted or loosely dotted,
+  for any shape's outline or line, from the line style button; new shapes take the last one picked.
 - **Fill and corners:** a rectangle, an ellipse or a block arrow can be filled with any colour the outline can have,
   with a transparency (0 to 100 %); a rectangle's or block arrow's corners can be rounded (a radius in mm). Written as
   `fill=...`, `fill opacity=...`, `rounded corners=...mm`. The buttons show only for the shapes they apply to.
@@ -128,6 +142,7 @@ PYTHONPATH=<SlideMage>/src:. QT_QPA_PLATFORM=offscreen python -m pytest -q
   menus.
 - `test_pins.py`: ends on named nodes written and read, words wrapped and unwrapped, their place on the page and
   their reveal step, and an end pinned and unpinned by dragging.
+- `test_text_dashes.py`: text in shapes and line styles, written, read, set from the palette and painted.
 - `test_spots.py`: ends on other shapes' points written and read, the drawing kept valid (order, freed ends, names,
   steps), and pinning by dragging.
 - `test_smoke.py`, `test_in_slidemage.py`: SlideMage's own loader, a real Preview pane and the real host; a drag

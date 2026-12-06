@@ -28,17 +28,18 @@ from dataclasses import replace
 
 from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt
 from PySide6.QtGui import (QColor, QGuiApplication, QIcon, QKeySequence, QPainter, QPainterPath, QPainterPathStroker,
-                           QPen, QPixmap, QTransform)
-from PySide6.QtWidgets import (QColorDialog, QFrame, QGridLayout, QHBoxLayout, QInputDialog, QLabel, QMenu, QToolButton,
+                           QFontMetricsF, QPen, QPixmap, QTextLayout, QTextOption, QTransform)
+from PySide6.QtWidgets import (QColorDialog, QDialog, QFrame, QGridLayout, QHBoxLayout, QInputDialog, QLabel, QMenu, QToolButton,
                                QVBoxLayout, QWidget, QWidgetAction)
 
 from . import geometry as g, pins, spots
-from .model import (DEFAULT_COLOR, DEFAULT_THICKNESS, NEW_THICKNESS, FILLED, MENU_THICKNESSES, ROUNDED, TIP_LABELS, TIPS, Arrow,
+from .model import (DASHES, DASH_LABELS, LINE_SPREADS, TEXT_SIZES, dash_pattern, DEFAULT_COLOR, DEFAULT_THICKNESS, NEW_THICKNESS, FILLED, MENU_THICKNESSES, ROUNDED, TIP_LABELS, TIPS, Arrow,
                     BlockArrow, Drawing, Ellipse, Pin, Rect, Spot, Style, is_shape, line_width, reveal_for, width_pt)
+from .text_dialog import TextDialog
 from .tips import tip_shape
 from .source_block import BlockError, drawing_of, with_drawing
 from .tikz_read import DEFINECOLOR_RE, read_line
-from .tikz_write import CUSTOM_PREFIX, write_line, with_custom_color
+from .tikz_write import CUSTOM_PREFIX, tex_to_text, text_to_tex, wrap_width, write_line, with_custom_color
 
 # The colour menu: the marker red and black first, then the deck's theme colours by their LaTeX names. The deck's own
 # values come from the page (PreviewPage.colors, SlideMage 1.2.2); these are SlideMage_setup.tex's, for SlideMage 1.2.1
@@ -67,6 +68,8 @@ TIP_ICON_PX = 40                # the tip menu's icons, square, so a tip's shape
 HIT_PX = 6          # how near the pointer must be to an outline or a handle, in pixels
 HANDLE_PX = 7       # a handle's side
 PIN_DOT_PX = 5      # a pinned end's dot
+TEXTED = (Rect, Ellipse, BlockArrow)    # the shapes that can hold text
+TEXT_PT = 10        # the preview's text size until the render shows the real one
 SPOT_REACH_MM = 2.5  # a dragged line end this near a point of another shape is pinned to it
 SPOT_PX = 4         # the ring marking a point of a shape an end can be pinned to
 PIN_WAIT_TIP = "Pinning to words works once the slide has rendered"
@@ -258,7 +261,7 @@ def _tip_path(tip_commands, at: QPointF, ux: float, uy: float, scale: float) -> 
 
 
 def paint_arrow(painter: QPainter, start: QPointF, end: QPointF, scale: float, width_pt: float, start_tip: str,
-                end_tip: str, color: QColor, pen_style: Qt.PenStyle = Qt.PenStyle.SolidLine) -> None:
+                end_tip: str, color: QColor, dash: list[float] | None = None) -> None:
     """A line as TikZ draws it: `width_pt` points wide (at least 1 px), flat ends, stopping under its tips, and the
     tips (start_tip at `start`, end_tip at `end`) at their TikZ size. `scale`: pixels per point. Line and tips are
     one outline, filled once, so a see-through colour is even where they meet."""
@@ -274,8 +277,8 @@ def paint_arrow(painter: QPainter, start: QPointF, end: QPointF, scale: float, w
         stroker = QPainterPathStroker()
         stroker.setWidth(max(1.0, width_pt * scale))
         stroker.setCapStyle(Qt.PenCapStyle.FlatCap)
-        if pen_style != Qt.PenStyle.SolidLine:
-            stroker.setDashPattern(pen_style)
+        if dash is not None:            # in multiples of the line's width, as Qt takes it
+            stroker.setDashPattern(dash)
         outline = stroker.createStroke(line)
     if length:
         for shape, at, vx, vy in ((shapes[0], start, -ux, -uy), (shapes[1], end, ux, uy)):
@@ -348,7 +351,7 @@ class DrawOverlay(QWidget):
             button.clicked.connect(lambda _=False, key=key: self.set_tool(key))
             row.addWidget(button)
             self.tool_buttons[key] = button
-        self.color_button = self.host.IconButton("palette", "Colour")
+        self.color_button = self.host.IconButton("palette", "Line colour")
         self.color_button.clicked.connect(self._color_menu)
         self.width_button = self.host.IconButton("line_weight", "Thickness")
         self.width_button.clicked.connect(self._width_menu)
@@ -356,6 +359,10 @@ class DrawOverlay(QWidget):
         self.fill_button.clicked.connect(self._fill_menu)
         self.round_button = self.host.IconButton("rounded_corner", "Corner rounding")
         self.round_button.clicked.connect(self._round_menu)
+        self.dash_button = self.host.IconButton("line_style", "Line style: solid, dashed or dotted")
+        self.dash_button.clicked.connect(self._dash_menu)
+        self.text_button = self.host.IconButton("text_fields", "Text in the shape (or double-click the shape)")
+        self.text_button.clicked.connect(self.edit_text)
         self.tip_button = self.host.IconButton("arrow_right_alt", "Arrow tips")
         self.tip_button.clicked.connect(self._tip_menu)
         self.pin_button = self.host.IconButton("push_pin", PIN_TIP)
@@ -367,7 +374,8 @@ class DrawOverlay(QWidget):
         done = self.host.IconButton("close", "Close drawing (Esc)")
         done.clicked.connect(self.context.close)
         self.close_button = done
-        for widget in (self.color_button, self.width_button, self.fill_button, self.round_button, self.tip_button,
+        for widget in (self.color_button, self.width_button, self.dash_button, self.fill_button, self.round_button,
+                       self.text_button, self.tip_button,
                        self.pin_button, self.layer_button, self.delete_button, done):
             row.addWidget(widget)
         outer.addLayout(row)
@@ -394,7 +402,8 @@ class DrawOverlay(QWidget):
             if hasattr(button, "set_active"):
                 button.set_active(key == self.tool)
         selected = self.selected_shape()
-        for widget in (self.color_button, self.width_button, self.fill_button, self.round_button, self.tip_button):
+        for widget in (self.color_button, self.width_button, self.dash_button, self.fill_button, self.round_button,
+                       self.text_button, self.tip_button):
             widget.setEnabled(editable)
         # A button only for the shapes it applies to: the selected one, else the one the tool draws (with Select and
         # nothing selected, all of them: they set what new shapes get).
@@ -406,6 +415,7 @@ class DrawOverlay(QWidget):
         self.pin_button.setToolTip(PIN_TIP if DrawOverlay.pin_words else PIN_OFF_TIP)
         self.fill_button.setVisible(kind is None or kind in FILLED)
         self.round_button.setVisible(kind is None or kind in ROUNDED)
+        self.text_button.setVisible(isinstance(selected, TEXTED))       # text belongs to a shape that is there
         self.delete_button.setEnabled(editable and selected is not None)
         self.layer_button.setEnabled(editable and selected is not None and len(self.drawing.shapes) > 1)
         self._sync_steps(selected if editable else None)
@@ -557,6 +567,35 @@ class DrawOverlay(QWidget):
         menu.addSeparator()
         menu.addAction("Other…", self._other_rounding).setToolTip("Any corner radius, in mm")
         return menu
+
+    def _dash_icon(self, dash: str | None) -> QIcon:
+        """A short line in the pattern `dash`, in the text colour."""
+        pixmap = QPixmap(48, 16)
+        pixmap.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        pen = QPen(QColor(self.host.theme().text), 2.0, Qt.PenStyle.SolidLine, Qt.PenCapStyle.FlatCap)
+        pattern = dash_pattern(dash, 1.0)
+        if pattern is not None:
+            pen.setDashPattern([v * 1.5 for v in pattern])
+        painter.setPen(pen)
+        painter.drawLine(QPointF(4, 8), QPointF(44, 8))
+        painter.end()
+        return QIcon(pixmap)
+
+    def dash_menu(self) -> QMenu:
+        """The line style menu: solid and TikZ's dashed and dotted patterns, each drawn, the current one ticked."""
+        menu = self._menu()
+        current = self.current_style().dash
+        for dash in (None, *DASHES):
+            action = menu.addAction(self._dash_icon(dash), DASH_LABELS[dash], lambda dash=dash: self.set_dash(dash))
+            action.setCheckable(True)
+            action.setChecked(dash == current)
+            action.setToolTip("A solid line" if dash is None else f"TikZ's {dash} line")
+        return menu
+
+    def _dash_menu(self) -> None:
+        self.dash_menu().exec(self.dash_button.mapToGlobal(self.dash_button.rect().bottomLeft()))
 
     def _round_menu(self) -> None:
         self.round_menu().exec(self.round_button.mapToGlobal(self.round_button.rect().bottomLeft()))
@@ -987,6 +1026,67 @@ class DrawOverlay(QWidget):
         percent = max(0, min(100, int(percent)))
         self._restyle_kinds(FILLED, fill_opacity=None if percent == 0 else round(1 - percent / 100, 2))
 
+    def set_dash(self, dash: str | None) -> None:
+        """The line style of the selected shape (and the shapes drawn from now on): None solid, else one of DASHES."""
+        self.style = replace(self.style, dash=dash)
+        if self.selected_shape() is not None:
+            self._restyle(lambda shape: replace(shape, style=replace(shape.style, dash=dash)))
+        else:
+            self._sync_palette()
+
+    def set_text(self, text: str, **style) -> bool:
+        """The text in the selected rectangle, ellipse or block arrow, as typed (lines kept, a bare %, # or & escaped;
+        LaTeX allowed); empty removes it. `style`: as set_text_style. False when it was refused (unbalanced braces)."""
+        if not isinstance(self.selected_shape(), TEXTED):
+            return False
+        tex = text_to_tex(text) or None
+        depth = 0
+        for ch in tex or "":
+            depth += {"{": 1, "}": -1}.get(ch, 0)
+            if depth < 0:
+                break
+        if depth != 0:
+            self.host.show_message("The text's braces { } do not match: nothing was changed.", error=True)
+            return False
+        self.set_text_style(text=tex, **style)
+        return True
+
+    def set_text_style(self, custom: bool = False, **changes) -> None:
+        """Change the selected shape's text: any of text, color (None: the outline's; an RRGGBB with `custom`), size
+        (None or a TEXT_SIZES name), wrap, spread (None or a line spacing factor)."""
+        index = self.selected
+        if not isinstance(self.selected_shape(), TEXTED):
+            return
+        names = {"text": "text", "color": "text_color", "size": "text_size", "wrap": "text_wrap",
+                 "spread": "text_spread"}
+        fields = {names[k]: v for k, v in changes.items()}
+        rgb = None
+        if custom and fields.get("text_color") is not None:
+            rgb = fields["text_color"]
+            fields["text_color"] = with_custom_color(Drawing(), rgb)[1]
+
+        def change(drawing):
+            if rgb is not None:
+                drawing = with_custom_color(drawing, rgb)[0]
+            if index >= len(drawing.items):
+                return drawing
+            return drawing.with_item(index, replace(drawing.items[index], **fields))
+        self.commit(change, lambda d: index)
+
+    def edit_text(self) -> None:
+        """Ask for the selected shape's text (the Text button, a double-click)."""
+        shape = self.selected_shape()
+        if not isinstance(shape, TEXTED) or not self.editable():
+            return
+        dialog = TextDialog(self, tex_to_text(shape.text) if shape.text else "", self._color_entries(),
+                            lambda rgb: self.host.icon("circle", rgb), shape.text_color, shape.text_size,
+                            shape.text_wrap, shape.text_spread)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        text, color, size, wrap, spread = dialog.values()
+        custom = color[1] if isinstance(color, tuple) else None
+        self.set_text(text, color=custom or color, custom=custom is not None, size=size, wrap=wrap, spread=spread)
+
     def set_rounded(self, radius: float | None) -> None:
         """Round the corners of the selected rectangle or block arrow (and new ones) by `radius` mm; None: sharp."""
         self._restyle_kinds(ROUNDED, rounded=radius)
@@ -1145,6 +1245,85 @@ class DrawOverlay(QWidget):
             menu.addSeparator()
             for action in self.layer_menu().actions():
                 menu.addAction(action)
+        shape = self.selected_shape() if selected else None
+        if shape is not None:       # what this shape can carry, as the palette sets it
+            menu.addSeparator()
+            entries = [("Line colour", self.color_menu), ("Thickness", self.width_menu), ("Line style", self.dash_menu)]
+            if isinstance(shape, Arrow):
+                entries.append(("Arrow tips", self.tip_menu))
+            if isinstance(shape, FILLED):
+                entries.append(("Fill and transparency", self.fill_menu))
+            if isinstance(shape, ROUNDED):
+                entries.append(("Corner rounding", self.round_menu))
+            for label, build in entries:
+                sub = build()
+                sub.setTitle(label)
+                menu.addMenu(sub)
+            if isinstance(shape, TEXTED):
+                menu.addSeparator()
+                menu.addAction("Text…", self.edit_text).setToolTip("The text, its colour, size, wrapping and spacing")
+                if shape.text:
+                    for label, build in (("Text colour", self.text_color_menu), ("Text size", self.text_size_menu),
+                                         ("Line spacing", self.text_spread_menu)):
+                        sub = build()
+                        sub.setTitle(label)
+                        menu.addMenu(sub)
+                    wrap = menu.addAction("Wrap text at the shape's width",
+                                          lambda: self.set_text_style(wrap=not shape.text_wrap))
+                    wrap.setCheckable(True)
+                    wrap.setChecked(shape.text_wrap)
+        return menu
+
+    def _color_entries(self) -> list:
+        """The colour menu's (name, "#rrggbb", label), the drawing's custom colours last."""
+        return color_choices(self.page) + [(name, "#" + rgb, f"Custom #{rgb}") for name, rgb in self.drawing.colors]
+
+    def text_color_menu(self) -> QMenu:
+        """The selected shape's text colour: like the outline, the colour menu's colours, Custom…."""
+        menu = self._menu()
+        shape = self.selected_shape()
+        current = shape.text_color if isinstance(shape, TEXTED) else None
+        action = menu.addAction("Like the outline", lambda: self.set_text_style(color=None))
+        action.setCheckable(True)
+        action.setChecked(current is None)
+        action.setToolTip("The text takes the shape's outline colour")
+        for name, rgb, label in self._color_entries():
+            action = menu.addAction(self.host.icon("circle", rgb), label,
+                                    lambda name=name: self.set_text_style(color=name))
+            action.setCheckable(True)
+            action.setChecked(name == current)
+            action.setToolTip(f"{name} ({rgb})")
+        menu.addAction("Custom…", self._custom_text_color).setToolTip("Pick any colour for the text")
+        return menu
+
+    def _custom_text_color(self) -> None:
+        color = QColorDialog.getColor(parent=self, title="Text colour")
+        if color.isValid():
+            self.set_text_style(color=color.name()[1:].upper(), custom=True)
+
+    def text_size_menu(self) -> QMenu:
+        """The selected shape's text size: the slide's, or one of LaTeX's sizes."""
+        menu = self._menu()
+        shape = self.selected_shape()
+        current = shape.text_size if isinstance(shape, TEXTED) else None
+        for name, label in ((None, "The slide's size"), *((n, l) for n, l, _ in TEXT_SIZES)):
+            action = menu.addAction(label, lambda name=name: self.set_text_style(size=name))
+            action.setCheckable(True)
+            action.setChecked(name == current)
+            action.setToolTip("As the slide's text" if name is None else f"LaTeX's \\{name}")
+        return menu
+
+    def text_spread_menu(self) -> QMenu:
+        """The selected shape's line spacing: the font's own, or one of LINE_SPREADS."""
+        menu = self._menu()
+        shape = self.selected_shape()
+        current = shape.text_spread if isinstance(shape, TEXTED) else None
+        for spread, label in ((None, "Normal"), *LINE_SPREADS):
+            action = menu.addAction(label, lambda spread=spread: self.set_text_style(spread=spread))
+            action.setCheckable(True)
+            action.setChecked(spread == current)
+            action.setToolTip("The font's own line spacing" if spread is None
+                              else f"The lines {spread:g} times as far apart (\\linespread{{{spread:g}}})")
         return menu
 
     def contextMenuEvent(self, event) -> None:
@@ -1312,6 +1491,18 @@ class DrawOverlay(QWidget):
             return True
         return super().event(event)
 
+    def mouseDoubleClickEvent(self, event) -> None:
+        """A double-click on a rectangle, ellipse or block arrow with Select edits its text."""
+        point = self._mm(event)
+        page = self.page_map()
+        shape = self.selected_shape()
+        shown = self.resolved(shape) if shape is not None else None
+        if self.tool == "select" and point is not None and page is not None and isinstance(shown, TEXTED) \
+                and g.hit(shown, *point, HIT_PX / page.px_per_mm) is not None:
+            self.edit_text()
+            return
+        super().mouseDoubleClickEvent(event)
+
     def keyPressEvent(self, event) -> None:
         key, mods = event.key(), event.modifiers()
         if event.matches(QKeySequence.StandardKey.Copy):
@@ -1386,10 +1577,10 @@ class DrawOverlay(QWidget):
         color.setAlpha(alpha)
         line_pt = width_pt(shape.style.thickness)
         pen = QPen(color, max(1.0, line_pt * page.rect[2] / page.size_pt[0]))
-        if any(opt in ("dashed", "densely dashed", "loosely dashed") for opt in shape.style.extra):
-            pen.setStyle(Qt.PenStyle.DashLine)
-        elif any(opt in ("dotted", "densely dotted", "loosely dotted") for opt in shape.style.extra):
-            pen.setStyle(Qt.PenStyle.DotLine)
+        pen.setCapStyle(Qt.PenCapStyle.FlatCap)
+        pattern = dash_pattern(shape.style.dash, line_pt)
+        if pattern is not None:
+            pen.setDashPattern(pattern)
         painter.setPen(pen)
         painter.setBrush(Qt.BrushStyle.NoBrush)
         style = shape.style
@@ -1404,6 +1595,7 @@ class DrawOverlay(QWidget):
                 painter.drawPath(rounded_path(points, radius))
             else:
                 painter.drawPolygon(points)
+            self._paint_text(painter, page, shape, color)
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(color)
             for pin, at in ((shape.pin1, (shape.x1, shape.y1)), (shape.pin2, (shape.x2, shape.y2))):
@@ -1413,7 +1605,7 @@ class DrawOverlay(QWidget):
         if isinstance(shape, Arrow):
             start, end = QPointF(*page.to_px(shape.x1, shape.y1)), QPointF(*page.to_px(shape.x2, shape.y2))
             paint_arrow(painter, start, end, page.rect[2] / page.size_pt[0], line_pt, shape.start, shape.end, color,
-                        pen.style())
+                        pattern)
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(color)
             for pin, at in ((shape.pin1, start), (shape.pin2, end)):
@@ -1430,6 +1622,7 @@ class DrawOverlay(QWidget):
             painter.drawRoundedRect(rect, radius, radius)
         else:
             painter.drawRect(rect)
+        self._paint_text(painter, page, shape, color)
         dots = pinned_handles(shape.side_pins)
         if dots:
             painter.setPen(Qt.PenStyle.NoPen)
@@ -1437,6 +1630,37 @@ class DrawOverlay(QWidget):
             places = g.handles(shape)
             for name in dots:
                 painter.drawEllipse(QPointF(*page.to_px(*places[name])), PIN_DOT_PX / 2, PIN_DOT_PX / 2)
+
+    def _paint_text(self, painter: QPainter, page: g.PageMap, shape, color: QColor) -> None:
+        """A shape's text in its middle, wrapped at its width, until the render shows it as LaTeX sets it."""
+        if not getattr(shape, "text", None):
+            return
+        (ax, ay), (bx, by) = spots.points(shape)
+        cx, cy = page.to_px((ax + bx) / 2, (ay + by) / 2)
+        w = wrap_width(shape) * page.px_per_mm
+        if not shape.text_wrap:
+            w = page.rect[2]                # wide enough: only the line breaks break it
+        font = painter.font()
+        size_pt = next((pt for name, _, pt in TEXT_SIZES if name == shape.text_size), TEXT_PT)
+        font.setPixelSize(max(6, round(size_pt * page.rect[2] / page.size_pt[0])))
+        if shape.text_color is not None:
+            color = QColor(paint_color(shape.text_color, self.drawing, self.host.theme().text, self.page))
+        layout = QTextLayout(tex_to_text(shape.text).replace("\n", " "), font)
+        option = QTextOption(Qt.AlignmentFlag.AlignHCenter)
+        option.setWrapMode(QTextOption.WrapMode.WordWrap)
+        layout.setTextOption(option)
+        pitch = QFontMetricsF(font).lineSpacing() * (shape.text_spread or 1.0)
+        top = 0.0
+        layout.beginLayout()
+        while (line := layout.createLine()).isValid():
+            line.setLineWidth(w)
+            line.setPosition(QPointF(0, top))
+            top += pitch
+        layout.endLayout()
+        painter.save()
+        painter.setPen(color)
+        layout.draw(painter, QPointF(cx - w / 2, cy - top / 2))
+        painter.restore()
 
     def _paint_spots(self, painter: QPainter, page: g.PageMap) -> None:
         """The points of other shapes a dragged end can be pinned to: small rings, the one it would be pinned to

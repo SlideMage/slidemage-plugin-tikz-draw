@@ -53,6 +53,22 @@ TIP_LABELS = {"to": "TikZ default (to)", "Stealth": "Stealth", "Latex": "Latex",
 REVEAL_MACROS = ("deckrevealfinal", "deckreveal", "visible", "deckonly")
 
 
+# TikZ's dash patterns: (on, off) in pt, on None for a dot as long as the line is wide (\pgflinewidth).
+DASHES = {"dashed": (3.0, 3.0), "densely dashed": (3.0, 2.0), "loosely dashed": (3.0, 6.0),
+          "dotted": (None, 2.0), "densely dotted": (None, 1.0), "loosely dotted": (None, 4.0)}
+DASH_LABELS = {None: "Solid", "dashed": "Dashed", "densely dashed": "Densely dashed", "loosely dashed": "Loosely dashed",
+               "dotted": "Dotted", "densely dotted": "Densely dotted", "loosely dotted": "Loosely dotted"}
+
+
+def dash_pattern(dash: str | None, width_pt: float) -> list[float] | None:
+    """The dash pattern as Qt takes it (on, off in multiples of the line's width), None for a solid line."""
+    if dash is None:
+        return None
+    on, off = DASHES[dash]
+    width = max(width_pt, 0.4)
+    return [(on if on is not None else width) / width, off / width]
+
+
 @dataclass(frozen=True)
 class Style:
     """What a shape changes against the picture's default: None keeps the default."""
@@ -63,8 +79,11 @@ class Style:
     fill: str | None = None         # the fill colour (fill=...), None: not filled
     fill_opacity: float | None = None   # 0 to 1 (fill opacity=...), None: opaque
     rounded: float | None = None    # the corners' radius in mm (rounded corners=...), None: sharp
+    dash: str | None = None         # one of DASHES ("dashed", "densely dotted", ...), None: solid
 
     def __post_init__(self) -> None:
+        if self.dash is not None and self.dash not in DASHES:
+            raise ValueError(f"unknown dash pattern {self.dash!r}")
         if self.thickness is not None and self.thickness not in THICKNESSES \
                 and not LINE_WIDTH_RE.fullmatch(self.thickness):
             raise ValueError(f"unknown thickness {self.thickness!r}")
@@ -154,6 +173,24 @@ def reveal_for(steps: set[int], last: int, keep: Reveal | None = None) -> Reveal
 
 NO_SIDE_PINS = (None, None, None, None)
 
+# LaTeX's font sizes for a shape's text: (command, menu label, pt at a 10 pt body size, for the preview).
+TEXT_SIZES = (("tiny", "Tiny", 5.0), ("scriptsize", "Script size", 7.0), ("footnotesize", "Footnote size", 8.0),
+              ("small", "Small", 9.0), ("normalsize", "Normal size", 10.0), ("large", "Large", 12.0),
+              ("Large", "Larger", 14.4), ("LARGE", "Even larger", 17.28), ("huge", "Huge", 20.74),
+              ("Huge", "Largest", 24.88))
+TEXT_SIZE_NAMES = tuple(name for name, _, _ in TEXT_SIZES)
+# Line spacings for a shape's text: (factor for \linespread, menu label); None is the font's own.
+LINE_SPREADS = ((0.8, "Tight (0.8)"), (0.9, "Close (0.9)"), (1.2, "Loose (1.2)"), (1.5, "One and a half (1.5)"),
+                (2.0, "Double (2)"))
+
+
+def text_key(shape) -> tuple:
+    """What a shape's text adds to its equality: the text and, while there is text, its colour, size, wrapping and
+    line spacing."""
+    if not shape.text:
+        return (None,)
+    return shape.text, shape.text_color, shape.text_size, shape.text_wrap, shape.text_spread
+
 
 @dataclass(frozen=True)
 class Rect:
@@ -169,6 +206,11 @@ class Rect:
     reveal: Reveal | None = None
     line: str | None = field(default=None, compare=False)    # as read; written back while it still reads as this
     side_pins: tuple = NO_SIDE_PINS
+    text: str | None = None       # the text in the middle of the shape, as LaTeX (lines joined by \\\\ in TeX)
+    text_color: str | None = None  # the text's colour (text=...), None: the outline's
+    text_size: str | None = None   # one of TEXT_SIZES (font=\\small), None: the slide's size
+    text_wrap: bool = True         # wrap at the shape's width (text width=...), else only at line breaks
+    text_spread: float | None = None  # line spacing (\linespread{1.5}), None: the font's own
     name: str | None = None       # set while another shape's end is pinned to one of its points: "tds1"
 
     def _sides(self) -> tuple[float, float, float, float]:
@@ -176,7 +218,7 @@ class Rect:
 
     def _key(self) -> tuple:
         free = tuple(None if pin is not None else value for value, pin in zip(self._sides(), self.side_pins))
-        return free, self.style, self.reveal, self.side_pins, self.name
+        return free, self.style, self.reveal, self.side_pins, self.name, *text_key(self)
 
     def __eq__(self, other) -> bool:
         """Equal when written alike: a pinned side's place does not count, a free side's does."""
@@ -206,6 +248,11 @@ class Ellipse:
     reveal: Reveal | None = None
     line: str | None = field(default=None, compare=False)    # as read; written back while it still reads as this
     side_pins: tuple = NO_SIDE_PINS
+    text: str | None = None       # the text in the middle of the shape, as LaTeX (lines joined by \\\\ in TeX)
+    text_color: str | None = None  # the text's colour (text=...), None: the outline's
+    text_size: str | None = None   # one of TEXT_SIZES (font=\\small), None: the slide's size
+    text_wrap: bool = True         # wrap at the shape's width (text width=...), else only at line breaks
+    text_spread: float | None = None  # line spacing (\linespread{1.5}), None: the font's own
     name: str | None = None       # set while another shape's end is pinned to one of its points: "tds1"
 
     def _sides(self) -> tuple[float, float, float, float]:
@@ -213,7 +260,7 @@ class Ellipse:
 
     def _key(self) -> tuple:
         free = tuple(None if pin is not None else value for value, pin in zip(self._sides(), self.side_pins))
-        return free, self.style, self.reveal, self.side_pins, self.name
+        return free, self.style, self.reveal, self.side_pins, self.name, *text_key(self)
 
     def __eq__(self, other) -> bool:
         """Equal when written alike: a pinned side's place does not count, a free side's does."""
@@ -350,7 +397,8 @@ def _free_ends(shape) -> list:
 
 
 def _block_key(shape) -> tuple:
-    return shape.shaft, shape.head, shape.head_length, shape.style, shape.reveal, shape.pin1, shape.pin2, shape.name
+    return (shape.shaft, shape.head, shape.head_length, shape.style, shape.reveal, shape.pin1, shape.pin2, shape.name,
+            *text_key(shape))
 
 
 @dataclass(frozen=True)
@@ -372,6 +420,11 @@ class BlockArrow:
     line: str | None = field(default=None, compare=False)    # as read; written back while it still reads as this
     pin1: "Pin | Spot | None" = None     # the tail pinned to a node or to a point of another shape
     pin2: "Pin | Spot | None" = None     # the point pinned to a node or to a point of another shape
+    text: str | None = None       # the text in the middle of the shape, as LaTeX (lines joined by \\\\ in TeX)
+    text_color: str | None = None  # the text's colour (text=...), None: the outline's
+    text_size: str | None = None   # one of TEXT_SIZES (font=\\small), None: the slide's size
+    text_wrap: bool = True         # wrap at the shape's width (text width=...), else only at line breaks
+    text_spread: float | None = None  # line spacing (\linespread{1.5}), None: the font's own
     name: str | None = None       # set while another shape's end is pinned to one of its points: "tds1"
 
     def __eq__(self, other) -> bool:
