@@ -791,11 +791,15 @@ class DrawOverlay(QWidget):
         return [(i, s) for i, s in found if s is not None]
 
     def words_ready(self) -> bool:
-        """Whether the page's words are in, to pin to: False while the words of a new render are still being read
-        (True on a SlideMage without page words, where waiting does not help)."""
+        """Whether the page's words are in, to pin to: False while the words of a new render are still being read,
+        and while the page on show is one whose source text is not known (a page from the render store before the
+        slide is rendered again): its words have no place in the text to pin to. True on a SlideMage without page
+        words, where waiting does not help."""
         if self.page is None:
             return False
-        return not hasattr(self.page, "words") or self.page.words is not None
+        if not hasattr(self.page, "words"):
+            return True
+        return self.page.words is not None and self.page.rendered_text is not None
 
     def word_at(self, x: float, y: float):
         """The page word an arrow end at the point (mm) is pinned to: the one under it, else the nearest within

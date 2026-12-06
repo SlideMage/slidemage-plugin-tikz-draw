@@ -341,6 +341,26 @@ def test_a_note_says_pinning_waits_while_the_page_has_no_words_yet(qapp):
         widget.close()
 
 
+def test_the_note_shows_too_while_the_page_s_text_is_not_known(qapp):
+    """The user's case (2026-12-07): a page from the render store, shown before the slide is rendered again, has words
+    but no source text, so none of them can be pinned to; dragging an end says why instead of doing nothing."""
+    text = with_drawing(TEXT, drawing_of(TEXT).adding(Arrow(10, 60, 50, 60)))
+    widget, host = pinned_overlay(qapp, text, [word(text, "costs", 70)])
+    try:
+        widget.page.rendered_text = None
+        widget.page.words = tuple(SimpleNamespace(text=w.text, box=w.box, source=None) for w in widget.page.words)
+        widget.context.words = list(widget.page.words)
+        assert not widget.words_ready()
+        widget.selected = 0
+        QTest.mousePress(widget, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, px(50, 60))
+        QTest.mouseMove(widget, px(73, 24.5))
+        assert widget.pin_waits
+        QTest.mouseRelease(widget, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, px(73, 24.5))
+        assert not widget.pin_waits and drawing_of(host.text).items[0].pin2 is None
+    finally:
+        widget.close()
+
+
 def test_the_drawing_tools_have_a_cross_cursor(overlay):
     widget, _ = overlay
     for tool, shape in (("rect", Qt.CursorShape.CrossCursor), ("line", Qt.CursorShape.CrossCursor),
