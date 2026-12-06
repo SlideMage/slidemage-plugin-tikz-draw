@@ -15,11 +15,12 @@ from typing import Union
 
 DEFAULT_COLOR = "c_custom_red"
 DEFAULT_THICKNESS = "thick"
-# TikZ's named line widths and their widths in pt; the menu offers MENU_THICKNESSES, any number as "line width=Npt".
+# TikZ's named line widths and their widths in pt; the menu offers MENU_THICKNESSES (0 to 2 pt in half points, user,
+# 2026-12-06), any number as "line width=Npt".
 WIDTH_PT = {"ultra thin": 0.1, "very thin": 0.2, "thin": 0.4, "semithick": 0.6, "thick": 0.8, "very thick": 1.2,
             "ultra thick": 1.6}
 THICKNESSES = tuple(WIDTH_PT)
-MENU_THICKNESSES = ("thin", "thick", "very thick", "ultra thick")
+MENU_THICKNESSES = ("line width=0pt", "line width=0.5pt", "line width=1pt", "line width=1.5pt", "line width=2pt")
 LINE_WIDTH_RE = re.compile(r"line width\s*=\s*(\d+(?:\.\d+)?|\.\d+)\s*pt")
 
 
@@ -41,10 +42,10 @@ def width_pt(thickness: str | None) -> float:
 # Arrow tips, as TikZ names them (arrows.meta, which SlideMage's preamble loads): "to" is TikZ's own "->", "none" no
 # tip. Each end of a line has its own. A new line has none (user, 2026-12-05); the menu offers Stealth first, the tip
 # the IA2 deck's arrows use most.
-TIPS = ("Stealth", "to", "Latex", "Triangle", "Kite", "none")
+TIPS = ("Stealth", "to", "Latex", "Triangle", "Kite", "Circle", "Bar", "none")
 DEFAULT_TIP = "none"
 TIP_LABELS = {"to": "TikZ default (to)", "Stealth": "Stealth", "Latex": "Latex", "Triangle": "Triangle",
-              "Kite": "Kite", "none": "No tip (a line)"}
+              "Kite": "Kite", "Circle": "Filled circle", "Bar": "Bar across the line", "none": "No tip (a line)"}
 
 
 # What may wrap a shape; the editor writes \deckrevealfinal (shown on the last step) and \deckonly (hidden there).

@@ -123,7 +123,7 @@ def test_every_tip_compiles_and_the_overlay_draws_it_where_tikz_does(tmp_path_fa
     ctx = project.ProjectContext.at(root)
     path = ctx.slides_dir / "zz2-EN-Tips-current.tex"
     tips = [tip for tip in TIPS if tip != "none"]
-    rows = {tip: 15.0 + 12 * k for k, tip in enumerate(tips)}
+    rows = {tip: 12.0 + 10 * k for k, tip in enumerate(tips)}
     drawing = Drawing(tuple(Arrow(20, y, 120, y, Style(thickness="line width=5pt"), start=tip, end=tip)
                             for tip, y in rows.items())
                       + (Arrow(20, 85, 120, 85, start="to", end="Kite"), Arrow(20, 88, 120, 88, start="Latex")))

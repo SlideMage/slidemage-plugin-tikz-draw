@@ -53,7 +53,7 @@ def test_tips_point_at_the_end_and_grow_with_the_line(tip):
     assert max(xs) <= 1e-9                       # nothing beyond the end
     assert thick.line_end < 0                    # the line stops under the tip
     assert tip_length(tip, 5.0) > tip_length(tip, 0.8) > 0
-    assert thin.filled == thick.filled == (tip != "to")
+    assert thin.filled == thick.filled == (tip not in ("to", "Bar"))
 
 
 def test_tip_sizes_follow_tikz():

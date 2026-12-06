@@ -205,7 +205,7 @@ def test_the_colour_menu_offers_the_deck_colours_and_ticks_the_current_one(qapp)
 
 def test_the_width_menu_shows_points_ticks_the_current_and_takes_any_number(overlay, monkeypatch):
     widget, host = overlay
-    assert [a.text() for a in widget.width_menu().actions() if a.text()][:4] == ["0.4 pt", "0.8 pt", "1.2 pt", "1.6 pt"]
+    assert [a.text() for a in widget.width_menu().actions() if a.text()] == ["0 pt", "0.5 pt", "0.8 pt", "1 pt", "1.5 pt", "2 pt", "Other…"]
     assert checked(widget.width_menu()) == ["0.8 pt"]
     monkeypatch.setattr(QtWidgets.QInputDialog, "getDouble", staticmethod(lambda *a, **k: (2.5, True)))
     widget._other_width()
@@ -253,3 +253,24 @@ def test_step_buttons_show_and_hide_the_shape_per_step(qapp):
     finally:
         widget.close()
         widget.deleteLater()
+
+
+def test_a_shape_stays_selected_while_the_preview_shows_no_page_between_renders(overlay):
+    """After a change of tip, thickness or fill the Preview may show no page until the new render is in: the shape
+    stays selected for further changes (user, 2026-12-06); another slide drops the selection."""
+    widget, host = overlay
+    widget.set_tool("rect")
+    drag(widget, px(20, 30), px(60, 50))
+    widget.set_tool("select")
+    widget.selected = 0
+    widget.set_thickness("line width=1.5pt")
+    widget._page_changed(None)
+    assert widget.selected_shape() is None
+    widget._page_changed(page())
+    assert widget.selected == 0 and widget.selected_shape().style.thickness == "line width=1.5pt"
+    widget.set_fill("black")
+    widget._page_changed(None)
+    other = page()
+    other.slide = Path("slides/xyz-EN-Other-current.tex")
+    widget._page_changed(other)
+    assert widget.selected is None

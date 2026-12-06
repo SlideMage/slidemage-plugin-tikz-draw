@@ -19,11 +19,12 @@ millimetres from the page's top-left corner, which you can edit by hand; the nex
   TikZ lines copied from there paste as shapes. Pasted on the same slide, a copy lands 5 mm right of and below the
   original and keeps its reveal steps; on another slide it lands in the same place and shows on every step.
 - **Style:** SlideMage's marker red and `thick` (0.8 pt) by default, no fill. Pick another colour (red, black, any of
-  the deck's theme colours, or a custom colour) and another thickness (shown as lines of that width, or any number of
-  points under Other…) per shape; the menus tick the current choice, and new shapes take the last style you picked.
+  the deck's theme colours, or a custom colour) and another thickness (0, 0.5, 1, 1.5 or 2 pt, shown as lines of that width, or any number
+  of points under Other…; 0 pt is TikZ's thinnest line) per shape; the menus tick the current choice, and new shapes take
+  the last style you picked. A shape stays selected after a change, for the next one.
   Theme colours show as the deck's theme sets them (with SlideMage 1.2.2 or later; before that, SlideMage's defaults).
 - **Arrow tips:** a new line has none; the tip button (shown for lines only) gives each end its own: Stealth, TikZ's
-  own `->`, Latex, Triangle, Kite, or none, drawn large in the menu so their shapes can be told apart. New lines take
+  own `->`, Latex, Triangle, Kite, a filled circle, a bar across the line, or none, drawn large in the menu so their shapes can be told apart. New lines take
   the last tips you picked. Tips grow with the line's thickness as TikZ draws them, and the preview's outline of a
   new line shows the same tips at the same size.
 - **Pinned to words:** drag a line's end onto a word of the slide: the word is outlined, and dropping the end

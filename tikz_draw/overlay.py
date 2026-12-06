@@ -300,6 +300,7 @@ class DrawOverlay(QWidget):
         self.press: tuple[float, float] | None = None   # where the mouse button went down (mm)
         self.pin_boxes: dict[str, tuple[float, float, float, float]] = {}   # node name -> its box on the page, mm
         self._pins_slide = None                 # the slide pin_boxes belong to
+        self._held: tuple | None = None         # (slide, selected) while the Preview shows no page between renders
         self.style = Style()                    # the colour and thickness new shapes get
         self.tips: tuple[str, str] = NO_TIPS      # the tips (start, end) new lines get
         self._build_palette()
@@ -713,8 +714,18 @@ class DrawOverlay(QWidget):
         self.update()
 
     def _page_changed(self, page) -> None:
-        if page is None or self.page is None or page.slide != self.page.slide:
-            self.selected = None
+        # While a render after an edit is on its way the Preview may show no page for a moment: the selection waits
+        # for the same slide to come back, so a shape stays selected after a change of its tip, thickness or fill
+        # (user, 2026-12-06). Another slide drops it.
+        if page is None:
+            if self.page is not None:
+                self._held = (self.page.slide, self.selected)
+        else:
+            held, self._held = self._held, None
+            if self.page is None:
+                self.selected = held[1] if held is not None and held[0] == page.slide else None
+            elif page.slide != self.page.slide:
+                self.selected = None
         self.page = page
         self.reload()
 
