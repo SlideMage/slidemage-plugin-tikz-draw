@@ -261,19 +261,41 @@ def _tip_path(tip_commands, at: QPointF, ux: float, uy: float, scale: float) -> 
 
 
 def paint_arrow(painter: QPainter, start: QPointF, end: QPointF, scale: float, width_pt: float, start_tip: str,
-                end_tip: str, color: QColor, dash: list[float] | None = None) -> None:
+                end_tip: str, color: QColor, dash: list[float] | None = None,
+                controls: tuple[QPointF, QPointF] | None = None) -> None:
     """A line as TikZ draws it: `width_pt` points wide (at least 1 px), flat ends, stopping under its tips, and the
-    tips (start_tip at `start`, end_tip at `end`) at their TikZ size. `scale`: pixels per point. Line and tips are
-    one outline, filled once, so a see-through colour is even where they meet."""
+    tips (start_tip at `start`, end_tip at `end`) at their TikZ size. `scale`: pixels per point. `controls`: a bent
+    line's two control points (px), its tips along the curve's ends. Line and tips are one outline, filled once, so
+    a see-through colour is even where they meet."""
     dx, dy = end.x() - start.x(), end.y() - start.y()
     length = math.hypot(dx, dy)
     shapes = (tip_shape(start_tip, width_pt), tip_shape(end_tip, width_pt))
     ux, uy = (dx / length, dy / length) if length else (1.0, 0.0)
+    out_x, out_y, in_x, in_y = -ux, -uy, ux, uy         # the tips' directions, away from the line
     cut_start, cut_end = (-shape.line_end * scale if shape is not None else 0.0 for shape in shapes)
     outline = QPainterPath()
-    if length > cut_start + cut_end:
+    line = None
+    if controls is not None and length:
+        curve = QPainterPath(start)
+        curve.cubicTo(controls[0], controls[1], end)
+        for which, (frm, to) in enumerate(((controls[0], start), (controls[1], end))):
+            vx, vy = to.x() - frm.x(), to.y() - frm.y()
+            norm = math.hypot(vx, vy)
+            if norm:
+                if which == 0:
+                    out_x, out_y = vx / norm, vy / norm
+                else:
+                    in_x, in_y = vx / norm, vy / norm
+        total = curve.length()
+        if total > cut_start + cut_end:     # the curve between the tips, as a fine polyline
+            first, last = curve.percentAtLength(cut_start), curve.percentAtLength(total - cut_end)
+            line = QPainterPath(curve.pointAtPercent(first))
+            for k in range(1, 65):
+                line.lineTo(curve.pointAtPercent(first + (last - first) * k / 64))
+    elif length > cut_start + cut_end:
         line = QPainterPath(QPointF(start.x() + ux * cut_start, start.y() + uy * cut_start))
         line.lineTo(QPointF(end.x() - ux * cut_end, end.y() - uy * cut_end))
+    if line is not None:
         stroker = QPainterPathStroker()
         stroker.setWidth(max(1.0, width_pt * scale))
         stroker.setCapStyle(Qt.PenCapStyle.FlatCap)
@@ -281,7 +303,7 @@ def paint_arrow(painter: QPainter, start: QPointF, end: QPointF, scale: float, w
             stroker.setDashPattern(dash)
         outline = stroker.createStroke(line)
     if length:
-        for shape, at, vx, vy in ((shapes[0], start, -ux, -uy), (shapes[1], end, ux, uy)):
+        for shape, at, vx, vy in ((shapes[0], start, out_x, out_y), (shapes[1], end, in_x, in_y)):
             if shape is None:
                 continue
             path = _tip_path(shape.path, at, vx, vy, scale)
@@ -769,11 +791,15 @@ class DrawOverlay(QWidget):
         return [(i, s) for i, s in found if s is not None]
 
     def words_ready(self) -> bool:
-        """Whether the page's words are in, to pin to: False while the words of a new render are still being read
-        (True on a SlideMage without page words, where waiting does not help)."""
+        """Whether the page's words are in, to pin to: False while the words of a new render are still being read,
+        and while the page on show is one whose source text is not known (a page from the render store before the
+        slide is rendered again): its words have no place in the text to pin to. True on a SlideMage without page
+        words, where waiting does not help."""
         if self.page is None:
             return False
-        return not hasattr(self.page, "words") or self.page.words is not None
+        if not hasattr(self.page, "words"):
+            return True
+        return self.page.words is not None and self.page.rendered_text is not None
 
     def word_at(self, x: float, y: float):
         """The page word an arrow end at the point (mm) is pinned to: the one under it, else the nearest within
@@ -1229,6 +1255,10 @@ class DrawOverlay(QWidget):
         self.set_tool("select")
         self.commit(lambda d: pasted(d, shapes, colors, keep), lambda d: len(d.items) - 1)
 
+    def straighten(self) -> None:
+        """Make the selected bent line straight."""
+        self._restyle(lambda shape: replace(shape, bend=0.0, looseness=1.0) if isinstance(shape, Arrow) else shape)
+
     def context_menu(self) -> QMenu:
         """Right-click on the page: cut, copy, paste, delete and the drawing order of the selected shape."""
         menu = self._menu()
@@ -1259,6 +1289,8 @@ class DrawOverlay(QWidget):
                 sub = build()
                 sub.setTitle(label)
                 menu.addMenu(sub)
+            if isinstance(shape, Arrow) and shape.bend:
+                menu.addAction("Straighten", self.straighten).setToolTip("Make the bent line straight again")
             if isinstance(shape, TEXTED):
                 menu.addSeparator()
                 menu.addAction("Text…", self.edit_text).setToolTip("The text, its colour, size, wrapping and spacing")
@@ -1604,8 +1636,10 @@ class DrawOverlay(QWidget):
             return
         if isinstance(shape, Arrow):
             start, end = QPointF(*page.to_px(shape.x1, shape.y1)), QPointF(*page.to_px(shape.x2, shape.y2))
+            controls = shape.controls
+            controls = tuple(QPointF(*page.to_px(*c)) for c in controls) if controls is not None else None
             paint_arrow(painter, start, end, page.rect[2] / page.size_pt[0], line_pt, shape.start, shape.end, color,
-                        pattern)
+                        pattern, controls)
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(color)
             for pin, at in ((shape.pin1, start), (shape.pin2, end)):
@@ -1700,9 +1734,13 @@ class DrawOverlay(QWidget):
         theme = self.host.theme()
         painter.setPen(QPen(QColor(theme.selection), 1))
         painter.setBrush(QColor(theme.surface))
-        for hx, hy in g.handles(shape).values():
+        for name, (hx, hy) in g.handles(shape).items():
             x, y = page.to_px(hx, hy)
-            painter.drawRect(QRectF(x - HANDLE_PX / 2, y - HANDLE_PX / 2, HANDLE_PX, HANDLE_PX))
+            box = QRectF(x - HANDLE_PX / 2, y - HANDLE_PX / 2, HANDLE_PX, HANDLE_PX)
+            if name == "bend":          # a round handle: it bends the line rather than moving a corner
+                painter.drawEllipse(box)
+            else:
+                painter.drawRect(box)
 
     def closeEvent(self, event) -> None:
         self._stop()

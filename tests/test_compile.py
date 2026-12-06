@@ -358,3 +358,27 @@ def test_a_pinned_box_wraps_its_text_and_line_spacing_spreads_it(render):
     spread, plain = lines(pinned_box), lines(plain_box)
     assert len(spread) > 1 and len(plain) > 1                                                 # both wrapped
     assert (spread[1] - spread[0]) > 1.6 * (plain[1] - plain[0])
+
+
+def test_bent_lines_compile_along_the_curve_the_editor_shows(render):
+    """A bent line, a looser one bent right, and one with an end on a word: TikZ draws each as the cubic curve the
+    overlay paints (its middle where the bend handle sits)."""
+    from tikz_draw import pins
+    from tikz_draw.model import Pin, cubic_point
+
+    text = SLIDE.replace("Some text.", "The revenue rises.")
+    start = text.index("revenue")
+    text = pins.wrap(text, start, start + 7, "tdw1")
+    arrows = (Arrow(20, 60, 80, 60, bend=30), Arrow(90, 50, 140, 50, bend=-90, looseness=1.5),
+              Arrow(30, 80, 0, 0, pin2=Pin("tdw1", "south"), bend=40))
+    (drawings, _), = render(with_drawing(text, Drawing(arrows)))
+    curves = [[(p.x * MM, p.y * MM) for p in item[1:5]] for d in drawings
+              if d.get("color") and near(d["color"], RED) for item in d["items"] if item[0] == "c"]
+    middles = [cubic_point(*c, 0.5) for c in curves]
+    for arrow in arrows[:2]:
+        assert min(math.dist(arrow.middle, m) for m in middles) < 0.3, arrow
+    # The pinned one starts where it was drawn and bends towards its word, off the straight line.
+    pinned = next(c for c in curves if math.dist(c[0], (30, 80)) < 0.3)
+    word_end = pinned[3]
+    shown = Arrow(30, 80, *word_end, bend=40)
+    assert math.dist(cubic_point(*pinned, 0.5), shown.middle) < 0.3

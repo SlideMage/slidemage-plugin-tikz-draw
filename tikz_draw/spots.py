@@ -28,7 +28,10 @@ def points(shape) -> tuple[tuple[float, float], tuple[float, float]]:
 
 
 def codes(shape) -> tuple[tuple[str, str], ...]:
-    """The (x, y) codes of the points another shape's end can be pinned to."""
+    """The (x, y) codes of the points another shape's end can be pinned to. A bent line offers only its ends: its
+    middle, halfway between them, is off the curve."""
+    if isinstance(shape, Arrow) and shape.controls is not None:
+        return LINE_CODES[::2]
     return BOX_CODES if isinstance(shape, (Rect, Ellipse)) else LINE_CODES
 
 
