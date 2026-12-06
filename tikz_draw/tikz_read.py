@@ -12,9 +12,9 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, replace
 
-from .model import (ANCHORS, DASHES, LINE_WIDTH_RE, THICKNESSES, TIPS, line_width, Arrow, BlockArrow, Drawing, Ellipse, Item,
+from .model import (ANCHORS, DASHES, TEXT_SIZE_NAMES, LINE_WIDTH_RE, THICKNESSES, TIPS, line_width, Arrow, BlockArrow, Drawing, Ellipse, Item,
                     Pin, Rect, Reveal, Spot, Style, Unknown, block_arrow_from)
-from .tikz_write import block_corners, draw_command
+from .tikz_write import block_corners, draw_command, pinned
 
 TO_MM = {"": 1.0, "mm": 1.0, "cm": 10.0, "in": 25.4, "bp": 25.4 / 72, "pt": 25.4 / 72.27}
 NUMBER = r"-?(?:\d+\.?\d*|\.\d+)"
@@ -229,12 +229,12 @@ def _corner(text: str):
 
 
 # The node with a shape's text, at the end of its path (tikz_write.text_tail).
-TEXT_NODE_RE = re.compile(r"\s+\(\$[^$]*\$\)\s*node\s*\[[^\]]*\]\s*\{")
+TEXT_NODE_RE = re.compile(r"\s+\(\$[^$]*\$\)\s*node\s*\[([^\]]*)\]\s*\{")
 
 
-def _text(path: str) -> tuple[str, str, str | None]:
-    """(the path without its text node, the node as written, the text) for a path ending in a shape's text node,
-    else (path, "", None). The text's braces must balance."""
+def _text(path: str) -> tuple[str, str, str | None, str]:
+    """(the path without its text node, the node as written, the text, the node's options) for a path ending in a
+    shape's text node, else (path, "", None, ""). The text's braces must balance."""
     for match in TEXT_NODE_RE.finditer(path):
         rest = path[match.end():].rstrip()
         if not rest.endswith("}"):
@@ -245,8 +245,21 @@ def _text(path: str) -> tuple[str, str, str | None]:
             if depth < 0:
                 break
         if depth == 0:
-            return path[:match.start()], path[match.start():], text
-    return path, "", None
+            return path[:match.start()], path[match.start():], text, match.group(1)
+    return path, "", None, ""
+
+
+def _text_options(options: str) -> dict:
+    """The text's colour, size and wrapping from its node's options (the writer checks the rest)."""
+    found = {"text_color": None, "text_size": None, "text_wrap": False}
+    for opt in split_options(options):
+        if opt.startswith("text width"):
+            found["text_wrap"] = True
+        elif (match := re.fullmatch(r"text\s*=\s*(.+)", opt)) and COLOR_RE.match(match.group(1).strip()):
+            found["text_color"] = match.group(1).strip()
+        elif (match := re.fullmatch(r"font\s*=\s*\\(\w+)", opt)) and match.group(1) in TEXT_SIZE_NAMES:
+            found["text_size"] = match.group(1)
+    return found
 
 
 def _named(path: str) -> tuple[str, str | None] | None:
@@ -267,7 +280,7 @@ def _shape(command: str, reveal: Reveal | None, line: str) -> Item | None:
     if parts is None:
         return None
     opts, path = parts
-    path, tail, text = _text(path)
+    path, tail, text, text_opts = _text(path)
     named = _named(path)
     if named is None:
         return None
@@ -278,7 +291,10 @@ def _shape(command: str, reveal: Reveal | None, line: str) -> Item | None:
     if shape is not None and text is not None:
         if not isinstance(shape, (Rect, Ellipse, BlockArrow)):
             return None
-        shape = replace(shape, text=text)
+        found = _text_options(text_opts)
+        if pinned(shape):
+            found["text_wrap"] = True      # a pinned shape wraps only at line breaks whatever the setting
+        shape = replace(shape, text=text, **found)
         if _squeezed(draw_command(shape)).find(_squeezed(tail)) < 0:
             return None             # a node not where or how the editor writes it: kept as written
     return shape

@@ -116,12 +116,17 @@ def tex_to_text(tex: str) -> str:
     return "\n".join(re.sub(r"\\([%#&])", r"\1", line.strip()) for line in tex.split("\\\\"))
 
 
+def pinned(item: Item) -> bool:
+    """Whether a box has a pinned side or a block arrow a pinned end: its size is TikZ's to work out."""
+    if isinstance(item, (Rect, Ellipse)):
+        return any(item.side_pins)
+    return isinstance(item, BlockArrow) and bool(item.pin1 or item.pin2)
+
+
 def text_width(item: Item) -> float | None:
-    """The width the text of a shape wraps at (mm), from where it is; None for a shape with a pinned side or end
-    (its size is TikZ's to work out), which then wraps only where the text has line breaks."""
-    if isinstance(item, (Rect, Ellipse)) and any(item.side_pins):
-        return None
-    if isinstance(item, BlockArrow) and (item.pin1 or item.pin2):
+    """The width the text of a shape wraps at (mm), from where it is; None when it wraps only where the text has
+    line breaks: wrapping turned off, or a shape with a pinned side or end (its size is TikZ's to work out)."""
+    if not item.text_wrap or pinned(item):
         return None
     if isinstance(item, Rect):
         width = abs(item.x2 - item.x1) - 2 * TEXT_MARGIN_MM
@@ -145,6 +150,10 @@ def text_tail(item: Item, first: str, second: str) -> str:
         opts.append(f"text width={fmt(width)}mm")
     if item.style.fill_opacity is not None:
         opts.append("text opacity=1")
+    if item.text_color is not None:
+        opts.append(f"text={item.text_color}")
+    if item.text_size is not None:
+        opts.append(f"font=\\{item.text_size}")
     return f" ($ {first}!0.5!{second} $) node[{', '.join(opts)}] {{{item.text}}}".replace("$ (", "$(").replace(") $", ")$")
 
 

@@ -38,13 +38,16 @@ def render(tmp_path_factory):
     ctx = project.ProjectContext.at(root)
     path = ctx.slides_dir / "zz1-EN-Draw-current.tex"
 
-    def render(text, version="instructor"):
+    def render(text, version="instructor", spans=False):
         path.write_text(text, encoding="utf-8")
         log = []
         pdf = preview_target.render_text(preview_target.for_path(ctx, path), text, version, "EN",
                                          log=log.append, all_steps=True)
         assert pdf is not None, "\n".join(log[-30:])
         with pymupdf.open(pdf) as doc:
+            if spans:               # the text's runs, with their colour and size
+                return [[s for b in page.get_text("dict")["blocks"] for line in b.get("lines", ())
+                         for s in line["spans"]] for page in doc]
             return [(page.get_drawings(), page.get_text("words")) for page in doc]
 
     return render
@@ -315,3 +318,16 @@ def test_dashes_and_text_in_shapes_compile_where_they_should(render):
     middle = next(w for w in found if w[4] == "Middle")
     assert (middle[0] + middle[2]) / 2 * MM == pytest.approx(130, abs=0.5)
     assert (middle[1] + middle[3]) / 2 * MM == pytest.approx(45, abs=1.0)
+
+
+
+def test_text_colour_and_size_compile(render):
+    """A shape's text in its own colour and a LaTeX size: the PDF's text has that colour and is larger than the
+    slide's size."""
+    drawing = Drawing((Rect(20, 30, 60, 50, text="Bigger", text_color="black", text_size="LARGE", text_wrap=False),
+                       Rect(70, 30, 110, 50, text="Plain")))
+    spans, = render(with_drawing(SLIDE, drawing), spans=True)
+    bigger = next(s for s in spans if s["text"].strip() == "Bigger")
+    plain = next(s for s in spans if s["text"].strip() == "Plain")
+    assert bigger["color"] == 0 and plain["color"] == 0xCC0000          # black, and the outline's marker red
+    assert bigger["size"] > plain["size"] * 1.4

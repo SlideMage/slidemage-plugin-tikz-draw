@@ -173,6 +173,20 @@ def reveal_for(steps: set[int], last: int, keep: Reveal | None = None) -> Reveal
 
 NO_SIDE_PINS = (None, None, None, None)
 
+# LaTeX's font sizes for a shape's text: (command, menu label, pt at a 10 pt body size, for the preview).
+TEXT_SIZES = (("tiny", "Tiny", 5.0), ("scriptsize", "Script size", 7.0), ("footnotesize", "Footnote size", 8.0),
+              ("small", "Small", 9.0), ("normalsize", "Normal size", 10.0), ("large", "Large", 12.0),
+              ("Large", "Larger", 14.4), ("LARGE", "Even larger", 17.28), ("huge", "Huge", 20.74),
+              ("Huge", "Largest", 24.88))
+TEXT_SIZE_NAMES = tuple(name for name, _, _ in TEXT_SIZES)
+
+
+def text_key(shape) -> tuple:
+    """What a shape's text adds to its equality: the text and, while there is text, its colour, size and wrapping."""
+    if not shape.text:
+        return (None,)
+    return shape.text, shape.text_color, shape.text_size, shape.text_wrap
+
 
 @dataclass(frozen=True)
 class Rect:
@@ -189,6 +203,9 @@ class Rect:
     line: str | None = field(default=None, compare=False)    # as read; written back while it still reads as this
     side_pins: tuple = NO_SIDE_PINS
     text: str | None = None       # the text in the middle of the shape, as LaTeX (lines joined by \\\\ in TeX)
+    text_color: str | None = None  # the text's colour (text=...), None: the outline's
+    text_size: str | None = None   # one of TEXT_SIZES (font=\\small), None: the slide's size
+    text_wrap: bool = True         # wrap at the shape's width (text width=...), else only at line breaks
     name: str | None = None       # set while another shape's end is pinned to one of its points: "tds1"
 
     def _sides(self) -> tuple[float, float, float, float]:
@@ -196,7 +213,7 @@ class Rect:
 
     def _key(self) -> tuple:
         free = tuple(None if pin is not None else value for value, pin in zip(self._sides(), self.side_pins))
-        return free, self.style, self.reveal, self.side_pins, self.name, self.text
+        return free, self.style, self.reveal, self.side_pins, self.name, *text_key(self)
 
     def __eq__(self, other) -> bool:
         """Equal when written alike: a pinned side's place does not count, a free side's does."""
@@ -227,6 +244,9 @@ class Ellipse:
     line: str | None = field(default=None, compare=False)    # as read; written back while it still reads as this
     side_pins: tuple = NO_SIDE_PINS
     text: str | None = None       # the text in the middle of the shape, as LaTeX (lines joined by \\\\ in TeX)
+    text_color: str | None = None  # the text's colour (text=...), None: the outline's
+    text_size: str | None = None   # one of TEXT_SIZES (font=\\small), None: the slide's size
+    text_wrap: bool = True         # wrap at the shape's width (text width=...), else only at line breaks
     name: str | None = None       # set while another shape's end is pinned to one of its points: "tds1"
 
     def _sides(self) -> tuple[float, float, float, float]:
@@ -234,7 +254,7 @@ class Ellipse:
 
     def _key(self) -> tuple:
         free = tuple(None if pin is not None else value for value, pin in zip(self._sides(), self.side_pins))
-        return free, self.style, self.reveal, self.side_pins, self.name, self.text
+        return free, self.style, self.reveal, self.side_pins, self.name, *text_key(self)
 
     def __eq__(self, other) -> bool:
         """Equal when written alike: a pinned side's place does not count, a free side's does."""
@@ -372,7 +392,7 @@ def _free_ends(shape) -> list:
 
 def _block_key(shape) -> tuple:
     return (shape.shaft, shape.head, shape.head_length, shape.style, shape.reveal, shape.pin1, shape.pin2, shape.name,
-            shape.text)
+            *text_key(shape))
 
 
 @dataclass(frozen=True)
@@ -395,6 +415,9 @@ class BlockArrow:
     pin1: "Pin | Spot | None" = None     # the tail pinned to a node or to a point of another shape
     pin2: "Pin | Spot | None" = None     # the point pinned to a node or to a point of another shape
     text: str | None = None       # the text in the middle of the shape, as LaTeX (lines joined by \\\\ in TeX)
+    text_color: str | None = None  # the text's colour (text=...), None: the outline's
+    text_size: str | None = None   # one of TEXT_SIZES (font=\\small), None: the slide's size
+    text_wrap: bool = True         # wrap at the shape's width (text width=...), else only at line breaks
     name: str | None = None       # set while another shape's end is pinned to one of its points: "tds1"
 
     def __eq__(self, other) -> bool:

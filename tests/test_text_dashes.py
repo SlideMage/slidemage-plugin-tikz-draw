@@ -62,10 +62,12 @@ def test_other_nodes_are_kept_as_written():
 
 QtWidgets = pytest.importorskip("PySide6.QtWidgets")
 from PySide6.QtCore import Qt  # noqa: E402
+from PySide6.QtGui import QColor  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 
 from tikz_draw.model import Drawing  # noqa: E402
 from tikz_draw.overlay import DrawOverlay  # noqa: E402
+from tikz_draw.text_dialog import TextDialog  # noqa: E402
 from tikz_draw.source_block import drawing_of, with_drawing  # noqa: E402
 from test_overlay import SLIDE, Context, Host, drag, page, px, qapp as qapp  # noqa: E402,F401
 
@@ -110,17 +112,89 @@ def test_text_in_a_shape_from_the_button_or_a_double_click(drawn, monkeypatch):
     assert widget.text_button.isVisibleTo(widget)
     asked = []
 
-    def answer(parent, title, label, text):
-        asked.append(text)
-        return "Costs 50 %\nand more", True
-    monkeypatch.setattr(QtWidgets.QInputDialog, "getMultiLineText", answer)
+    def answer(dialog):
+        asked.append(dialog.values())
+        dialog.edit.setPlainText("Costs 50 %\nand more")
+        return QtWidgets.QDialog.DialogCode.Accepted
+    monkeypatch.setattr(TextDialog, "exec", answer)
     widget.text_button.click()
     assert "($(10,10)!0.5!(50,30)$) node[align=center, text width=36mm] {Costs 50 \\% \\\\ and more};" in host.text
     assert widget.selected == 0
     QTest.mouseDClick(widget, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, px(30, 10))
-    assert asked == ["", "Costs 50 %\nand more"]                   # the double-click shows the text as typed
+    assert [a[0] for a in asked] == ["", "Costs 50 %\nand more"]  # the double-click shows the text as typed
+    assert asked[1][1:] == (None, None, True)                       # the outline's colour, the slide's size, wrapped
     widget.grab()                                                   # the text paints until the render shows it
     drag(widget, px(50, 30), px(70, 40))                            # resized: the text wraps at the new width
     assert "text width=56mm" in host.text
     assert not widget.set_text("a } b") and "a } b" not in host.text and host.messages
     assert widget.set_text("") and "node[" not in host.text         # empty: no text
+
+
+def test_the_text_dialog_sets_colour_size_and_wrapping_and_ctrl_b_ctrl_i_format(drawn, monkeypatch):
+    widget, host = drawn
+    widget.selected = 0
+
+    def answer(dialog):
+        dialog.edit.setPlainText("Plain")
+        cursor = dialog.edit.textCursor()
+        cursor.select(cursor.SelectionType.WordUnderCursor)
+        dialog.edit.setTextCursor(cursor)
+        QTest.keyClick(dialog.edit, Qt.Key.Key_B, Qt.KeyboardModifier.ControlModifier)     # the selection in bold
+        dialog.edit.moveCursor(dialog.edit.textCursor().MoveOperation.End)
+        dialog.edit.insertPlainText(" ")
+        QTest.keyClick(dialog.edit, Qt.Key.Key_I, Qt.KeyboardModifier.ControlModifier)     # no selection: \textit{|}
+        dialog.edit.insertPlainText("it")
+        dialog.color.setCurrentIndex(dialog.color.findData("black"))
+        dialog.size.setCurrentIndex(dialog.size.findData("small"))
+        dialog.wrap.setChecked(False)
+        return QtWidgets.QDialog.DialogCode.Accepted
+    monkeypatch.setattr(TextDialog, "exec", answer)
+    widget.edit_text()
+    assert "node[align=center, text=black, font=\\small] {\\textbf{Plain} \\textit{it}};" in host.text
+    assert widget.selected == 0
+    widget.grab()                                   # coloured, sized, unwrapped text paints
+
+
+def test_a_custom_text_colour_from_the_dialog(drawn, monkeypatch):
+    widget, host = drawn
+    widget.selected = 0
+    monkeypatch.setattr(QtWidgets.QColorDialog, "getColor", lambda *a, **k: QColor("#3366cc"))
+
+    def answer(dialog):
+        dialog.edit.setPlainText("Blue")
+        custom = dialog.color.findData("__custom__")
+        dialog.color.setCurrentIndex(custom)
+        dialog._color_picked(custom)
+        return QtWidgets.QDialog.DialogCode.Accepted
+    monkeypatch.setattr(TextDialog, "exec", answer)
+    widget.edit_text()
+    assert "\\definecolor{tdraw-3366CC}{HTML}{3366CC}" in host.text and "text=tdraw-3366CC] {Blue}" in host.text
+
+
+def test_the_context_menu_offers_what_the_shape_can_carry(drawn):
+    widget, host = drawn
+
+    def titles(menu):
+        return [a.menu().title() if a.menu() else a.text() for a in menu.actions() if not a.isSeparator()]
+    widget.selected = 1                             # the line
+    labels = titles(widget.context_menu())
+    assert {"Colour", "Thickness", "Line style", "Arrow tips"} <= set(labels)
+    assert not {"Fill and transparency", "Corner rounding", "Text…"} & set(labels)
+    widget.selected = 0                             # the rectangle, no text yet
+    labels = titles(widget.context_menu())
+    assert {"Colour", "Thickness", "Line style", "Fill and transparency", "Corner rounding", "Text…"} <= set(labels)
+    assert "Arrow tips" not in labels and "Text colour" not in labels
+    menu = widget.context_menu()
+    style = next(a.menu() for a in menu.actions() if a.menu() and a.menu().title() == "Line style")
+    next(a for a in style.actions() if a.text() == "Dashed").trigger()
+    assert "\\draw[dashed] (10,10) rectangle (50,30);" in host.text and widget.selected == 0
+    widget.set_text("Hi")
+    menu = widget.context_menu()
+    assert {"Text colour", "Text size", "Wrap text at the shape's width"} <= set(titles(menu))
+    sizes = next(a.menu() for a in menu.actions() if a.menu() and a.menu().title() == "Text size")
+    next(a for a in sizes.actions() if a.text() == "Large").trigger()
+    colours = next(a.menu() for a in widget.context_menu().actions() if a.menu() and a.menu().title() == "Text colour")
+    assert [a.text() for a in colours.actions() if a.isChecked()] == ["Like the outline"]
+    next(a for a in colours.actions() if a.toolTip().startswith("black ")).trigger()
+    next(a for a in widget.context_menu().actions() if a.text() == "Wrap text at the shape's width").trigger()
+    assert "node[align=center, text=black, font=\\large] {Hi};" in host.text

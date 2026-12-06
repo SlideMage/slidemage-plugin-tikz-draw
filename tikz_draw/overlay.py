@@ -29,12 +29,13 @@ from dataclasses import replace
 from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt
 from PySide6.QtGui import (QColor, QGuiApplication, QIcon, QKeySequence, QPainter, QPainterPath, QPainterPathStroker,
                            QPen, QPixmap, QTransform)
-from PySide6.QtWidgets import (QColorDialog, QFrame, QGridLayout, QHBoxLayout, QInputDialog, QLabel, QMenu, QToolButton,
+from PySide6.QtWidgets import (QColorDialog, QDialog, QFrame, QGridLayout, QHBoxLayout, QInputDialog, QLabel, QMenu, QToolButton,
                                QVBoxLayout, QWidget, QWidgetAction)
 
 from . import geometry as g, pins, spots
-from .model import (DASHES, DASH_LABELS, dash_pattern, DEFAULT_COLOR, DEFAULT_THICKNESS, NEW_THICKNESS, FILLED, MENU_THICKNESSES, ROUNDED, TIP_LABELS, TIPS, Arrow,
+from .model import (DASHES, DASH_LABELS, TEXT_SIZES, dash_pattern, DEFAULT_COLOR, DEFAULT_THICKNESS, NEW_THICKNESS, FILLED, MENU_THICKNESSES, ROUNDED, TIP_LABELS, TIPS, Arrow,
                     BlockArrow, Drawing, Ellipse, Pin, Rect, Spot, Style, is_shape, line_width, reveal_for, width_pt)
+from .text_dialog import TextDialog
 from .tips import tip_shape
 from .source_block import BlockError, drawing_of, with_drawing
 from .tikz_read import DEFINECOLOR_RE, read_line
@@ -1033,9 +1034,9 @@ class DrawOverlay(QWidget):
         else:
             self._sync_palette()
 
-    def set_text(self, text: str) -> bool:
+    def set_text(self, text: str, **style) -> bool:
         """The text in the selected rectangle, ellipse or block arrow, as typed (lines kept, a bare %, # or & escaped;
-        LaTeX allowed); empty removes it. False when it was refused (unbalanced braces)."""
+        LaTeX allowed); empty removes it. `style`: as set_text_style. False when it was refused (unbalanced braces)."""
         if not isinstance(self.selected_shape(), TEXTED):
             return False
         tex = text_to_tex(text) or None
@@ -1047,19 +1048,43 @@ class DrawOverlay(QWidget):
         if depth != 0:
             self.host.show_message("The text's braces { } do not match: nothing was changed.", error=True)
             return False
-        self._restyle(lambda shape: replace(shape, text=tex))
+        self.set_text_style(text=tex, **style)
         return True
+
+    def set_text_style(self, custom: bool = False, **changes) -> None:
+        """Change the selected shape's text: any of text, color (None: the outline's; an RRGGBB with `custom`), size
+        (None or a TEXT_SIZES name), wrap."""
+        index = self.selected
+        if not isinstance(self.selected_shape(), TEXTED):
+            return
+        names = {"text": "text", "color": "text_color", "size": "text_size", "wrap": "text_wrap"}
+        fields = {names[k]: v for k, v in changes.items()}
+        rgb = None
+        if custom and fields.get("text_color") is not None:
+            rgb = fields["text_color"]
+            fields["text_color"] = with_custom_color(Drawing(), rgb)[1]
+
+        def change(drawing):
+            if rgb is not None:
+                drawing = with_custom_color(drawing, rgb)[0]
+            if index >= len(drawing.items):
+                return drawing
+            return drawing.with_item(index, replace(drawing.items[index], **fields))
+        self.commit(change, lambda d: index)
 
     def edit_text(self) -> None:
         """Ask for the selected shape's text (the Text button, a double-click)."""
         shape = self.selected_shape()
         if not isinstance(shape, TEXTED) or not self.editable():
             return
-        text, ok = QInputDialog.getMultiLineText(self, "Text in the shape",
-                                                 "One line per line; LaTeX works ($x^2$, \\textbf{...}):",
-                                                 tex_to_text(shape.text) if shape.text else "")
-        if ok:
-            self.set_text(text)
+        dialog = TextDialog(self, tex_to_text(shape.text) if shape.text else "", self._color_entries(),
+                            lambda rgb: self.host.icon("circle", rgb), shape.text_color, shape.text_size,
+                            shape.text_wrap)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        text, color, size, wrap = dialog.values()
+        custom = color[1] if isinstance(color, tuple) else None
+        self.set_text(text, color=custom or color, custom=custom is not None, size=size, wrap=wrap)
 
     def set_rounded(self, radius: float | None) -> None:
         """Round the corners of the selected rectangle or block arrow (and new ones) by `radius` mm; None: sharp."""
@@ -1219,6 +1244,71 @@ class DrawOverlay(QWidget):
             menu.addSeparator()
             for action in self.layer_menu().actions():
                 menu.addAction(action)
+        shape = self.selected_shape() if selected else None
+        if shape is not None:       # what this shape can carry, as the palette sets it
+            menu.addSeparator()
+            entries = [("Colour", self.color_menu), ("Thickness", self.width_menu), ("Line style", self.dash_menu)]
+            if isinstance(shape, Arrow):
+                entries.append(("Arrow tips", self.tip_menu))
+            if isinstance(shape, FILLED):
+                entries.append(("Fill and transparency", self.fill_menu))
+            if isinstance(shape, ROUNDED):
+                entries.append(("Corner rounding", self.round_menu))
+            for label, build in entries:
+                sub = build()
+                sub.setTitle(label)
+                menu.addMenu(sub)
+            if isinstance(shape, TEXTED):
+                menu.addSeparator()
+                menu.addAction("Text…", self.edit_text).setToolTip("The text, its colour, size and wrapping")
+                if shape.text:
+                    for label, build in (("Text colour", self.text_color_menu), ("Text size", self.text_size_menu)):
+                        sub = build()
+                        sub.setTitle(label)
+                        menu.addMenu(sub)
+                    wrap = menu.addAction("Wrap text at the shape's width",
+                                          lambda: self.set_text_style(wrap=not shape.text_wrap))
+                    wrap.setCheckable(True)
+                    wrap.setChecked(shape.text_wrap)
+        return menu
+
+    def _color_entries(self) -> list:
+        """The colour menu's (name, "#rrggbb", label), the drawing's custom colours last."""
+        return color_choices(self.page) + [(name, "#" + rgb, f"Custom #{rgb}") for name, rgb in self.drawing.colors]
+
+    def text_color_menu(self) -> QMenu:
+        """The selected shape's text colour: like the outline, the colour menu's colours, Custom…."""
+        menu = self._menu()
+        shape = self.selected_shape()
+        current = shape.text_color if isinstance(shape, TEXTED) else None
+        action = menu.addAction("Like the outline", lambda: self.set_text_style(color=None))
+        action.setCheckable(True)
+        action.setChecked(current is None)
+        action.setToolTip("The text takes the shape's outline colour")
+        for name, rgb, label in self._color_entries():
+            action = menu.addAction(self.host.icon("circle", rgb), label,
+                                    lambda name=name: self.set_text_style(color=name))
+            action.setCheckable(True)
+            action.setChecked(name == current)
+            action.setToolTip(f"{name} ({rgb})")
+        menu.addAction("Custom…", self._custom_text_color).setToolTip("Pick any colour for the text")
+        return menu
+
+    def _custom_text_color(self) -> None:
+        color = QColorDialog.getColor(parent=self, title="Text colour")
+        if color.isValid():
+            self.set_text_style(color=color.name()[1:].upper(), custom=True)
+
+    def text_size_menu(self) -> QMenu:
+        """The selected shape's text size: the slide's, or one of LaTeX's sizes."""
+        menu = self._menu()
+        shape = self.selected_shape()
+        current = shape.text_size if isinstance(shape, TEXTED) else None
+        for name, label in ((None, "The slide's size"), *((n, l) for n, l, _ in TEXT_SIZES)):
+            action = menu.addAction(label, lambda name=name: self.set_text_style(size=name))
+            action.setCheckable(True)
+            action.setChecked(name == current)
+            action.setToolTip("As the slide's text" if name is None else f"LaTeX's \\{name}")
         return menu
 
     def contextMenuEvent(self, event) -> None:
@@ -1535,9 +1625,14 @@ class DrawOverlay(QWidget):
         width = text_width(shape) or max(5.0, right - left - 4.0)
         cx, cy = page.to_px((ax + bx) / 2, (ay + by) / 2)
         w = width * page.px_per_mm
+        if not shape.text_wrap:
+            w = page.rect[2]                # wide enough: only the line breaks break it
         h = page.rect[3]
         font = painter.font()
-        font.setPixelSize(max(6, round(TEXT_PT * page.rect[2] / page.size_pt[0])))
+        size_pt = next((pt for name, _, pt in TEXT_SIZES if name == shape.text_size), TEXT_PT)
+        font.setPixelSize(max(6, round(size_pt * page.rect[2] / page.size_pt[0])))
+        if shape.text_color is not None:
+            color = QColor(paint_color(shape.text_color, self.drawing, self.host.theme().text, self.page))
         painter.save()
         painter.setFont(font)
         painter.setPen(color)
