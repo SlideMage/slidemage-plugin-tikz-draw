@@ -17,8 +17,8 @@ An arrow's end dragged onto a word of the slide is pinned to it (pins.py): the w
 dragging, and dropping there wraps it in \\SMTikzword and writes the end as the node at the anchor nearest the drop
 point, so the arrow follows the word when the text reflows. A pinned end is drawn with a dot where the rendered page
 has its word; dragging it off the word, or moving the whole arrow, unpins it. The pin button (P) turns pinning off
-and on, and Ctrl (or Shift, which also keeps the line at 45 degree steps) held while dragging places an end without
-pinning it (user, 2026-12-06). This needs the page's words (PreviewToolContext.word_at, SlideMage 1.2.2-beta.2);
+and on; Ctrl held while dragging does the opposite of the button for that drag (places an end freely while pinning
+is on, pins it while pinning is off), and Shift (45 degree steps) never pins (user, 2026-12-06). This needs the page's words (PreviewToolContext.word_at, SlideMage 1.2.2-beta.2);
 without them ends are never pinned.
 """
 from __future__ import annotations
@@ -70,7 +70,8 @@ PIN_DOT_PX = 5      # a pinned end's dot
 PIN_REACH_MM = 3.0  # an arrow end dropped this near a word is pinned to it
 PIN_TIP = ("Pinning to words is on (P): a line's end dropped on a word follows it. Hold Ctrl while dragging to place "
            "an end freely")
-PIN_OFF_TIP = "Pinning to words is off (P): line ends are placed freely"
+PIN_OFF_TIP = ("Pinning to words is off (P): line ends are placed freely. Hold Ctrl while dragging to pin an end to a "
+               "word")
 CLICK_MM = 1.0      # a drag shorter than this is a click: a shape of the default size
 CLICK_PX = 4        # a select or handle drag shorter than this (pixels) is a click: nothing moves
 DEFAULT_SIZE = (30.0, 15.0)
@@ -1080,8 +1081,8 @@ class DrawOverlay(QWidget):
             index, handle, shape = self.drag[1:]
             self.hover_word = None
             ctrl = bool(event.modifiers() & Qt.KeyboardModifier.ControlModifier)
-            if isinstance(shape, Arrow) and handle in ("start", "end") and DrawOverlay.pin_words \
-                    and not shift and not ctrl:
+            pinning = DrawOverlay.pin_words != ctrl         # Ctrl does the opposite of the pin button
+            if isinstance(shape, Arrow) and handle in ("start", "end") and pinning and not shift:
                 self.hover_word = self.word_at(x, y)
             if self.hover_word is not None:     # the end sits on the word's anchor nearest the pointer
                 box = tuple(g.pt_to_mm(v) for v in self.hover_word.box)

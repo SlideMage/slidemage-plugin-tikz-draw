@@ -230,7 +230,7 @@ def test_a_pinned_line_stays_while_a_render_arrives_without_its_words_and_an_end
         widget.close()
 
 
-def test_the_pin_button_p_and_ctrl_place_an_end_without_pinning(qapp):
+def test_the_pin_button_p_and_ctrl_switch_pinning(qapp):
     from PySide6.QtCore import Qt
     from PySide6.QtTest import QTest
 
@@ -246,6 +246,11 @@ def test_the_pin_button_p_and_ctrl_place_an_end_without_pinning(qapp):
         assert not DrawOverlay.pin_words and "off" in widget.pin_button.toolTip()
         drag(widget, px(73, 24.5), px(23, 24.5))
         assert "SMTikzword" not in host.text and "(10,60) -- (23,24.5)" in host.text
+        drag(widget, px(23, 24.5), px(27, 24.5), Qt.KeyboardModifier.ControlModifier)  # off, but Ctrl: pinned
+        assert "(10,60) -- (tdw1.south)" in host.text
+        drag(widget, px(27, 25), px(50, 60))                                           # off the word again
+        assert "SMTikzword" not in host.text and "(10,60) -- (50,60)" in host.text
+        drag(widget, px(50, 60), px(23, 24.5))
         QTest.keyClick(widget, Qt.Key.Key_P)                                          # P: on again
         assert DrawOverlay.pin_words
         drag(widget, px(23, 24.5), px(73, 24.5))
