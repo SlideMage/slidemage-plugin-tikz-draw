@@ -26,6 +26,14 @@ millimetres from the page's top-left corner, which you can edit by hand; the nex
   own `->`, Latex, Triangle, Kite, or none, drawn large in the menu so their shapes can be told apart. New lines take
   the last tips you picked. Tips grow with the line's thickness as TikZ draws them, and the preview's outline of a
   new line shows the same tips at the same size.
+- **Pinned to words:** drag a line's end onto a word of the slide: the word is outlined, and dropping the end
+  there pins it. The plugin wraps the word in `\SMTikzword{tdw1}{...}` and writes the end as that node at the anchor
+  nearest where you dropped it (`(tdw1.south)`, `(tdw1.north east)`, ...), so the line follows the word when the
+  text reflows. A pinned end has a dot. Drag it off the word, or move the whole line, and it is free again; a word
+  nothing points at any more is unwrapped. A line with no reveal steps pinned to a word that appears on a later step
+  (`\deckreveal[2]{...}`, `\visible<2->{...}`, `\item<2->`) appears from that step too. Lines you write by hand to
+  any `\SMTikzword` or `\SMTikzmark` node are shown as pinned. Hold Shift to place an end without pinning it.
+  Needs SlideMage 1.2.2-beta.2 or later (the page's words).
 - **Drawing order:** later shapes lie on top of earlier ones. Move the selected shape with the order button: Bring
   forward (PgUp) or Send backward (PgDn) one step at a time, Bring to front (Shift+PgUp) or Send to back
   (Shift+PgDn).
@@ -43,7 +51,7 @@ The preview shows a new shape at once, as an outline, until the slide has been t
 A pinned slide version, or a page that is not the slide's own, cannot be drawn on; the toolbar says why.
 
 Needs SlideMage 1.2 or later; the deck's colours, every step button and use without a restart after install need 1.2.2,
-the new render after each change 1.2.2-beta.2.
+the new render after each change and pinning to words 1.2.2-beta.2.
 
 ## Development
 
@@ -61,9 +69,14 @@ One block per slide, at the end of the frame (typeset last, so it lies on top):
 		\draw[very thick] (95,40) ellipse [x radius=15, y radius=8];
 		\deckrevealfinal[2]{\draw[-{Stealth}, black] (60,40) -- (80,40);}
 		\deckonly<1>[instructor]{\draw (120,60) rectangle (150,80);}
+		\draw[-{Stealth}] (20,70) -- (tdw1.south);
 	\end{tikzpicture}}
 \end{standardframe}
 ```
+
+A line pinned to a word ends at a node instead of a coordinate: the word is wrapped in the framework's
+`\SMTikzword{tdw1}{costs}` in the slide's text, which typesets it as the node `tdw1` (`remember picture`, so the
+block can point at it; the final position needs a second LaTeX run, which latexmk does).
 
 The block takes no room on the slide. Coordinates are millimetres from the top-left corner, y pointing down. A line
 the plugin does not understand is kept as it is, and a line you edited is rewritten only when you change that shape.
@@ -74,8 +87,9 @@ of the block is changed beyond recognition, the plugin leaves the slide alone an
 
 Everything but `overlay.py` (the Qt overlay) is pure Python: `model.py` (shapes, styles, the drawing order),
 `geometry.py` (mm and pixels, snapping, hits and handles), `tips.py` (the arrow tips' outlines at TikZ's sizes),
-`tikz_write.py` and `tikz_read.py` (one TikZ line per shape, both ways) and `source_block.py` (finding, inserting,
-rewriting and removing the block in a slide's text).
+`tikz_write.py` and `tikz_read.py` (one TikZ line per shape, both ways), `source_block.py` (finding, inserting,
+rewriting and removing the block in a slide's text) and `pins.py` (wrapping and unwrapping words, where a node is on
+the page from SlideMage's page words, the reveal step a word passes on).
 
 ### Tests
 
@@ -90,11 +104,14 @@ PYTHONPATH=<SlideMage>/src:. QT_QPA_PLATFORM=offscreen python -m pytest -q
   mouse and key events; the tips and the drawing order; the step buttons and copy, cut and paste.
 - `test_fill_round_block.py`: fills, rounded corners and block arrows, written, read, hit, dragged and set from the
   menus.
+- `test_pins.py`: ends on named nodes written and read, words wrapped and unwrapped, their place on the page and
+  their reveal step, and an end pinned and unpinned by dragging.
 - `test_smoke.py`, `test_in_slidemage.py`: SlideMage's own loader, a real Preview pane and the real host; a drag
   lands in the slide file.
 - `test_compile.py`: the block through real LuaLaTeX, by SlideMage's own preview render (skipped without latexmk
   and lualatex): every shape lands at its millimetres, a reveal step shows from that step only, the slide's text
-  does not move, and every arrow tip is as long as `tips.py` says.
+  does not move, every arrow tip is as long as `tips.py` says, and a line pinned to a word follows it when words
+  are added before it.
 
 ### Building and releasing
 

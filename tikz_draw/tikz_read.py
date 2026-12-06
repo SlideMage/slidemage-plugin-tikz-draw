@@ -12,8 +12,8 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-from .model import (LINE_WIDTH_RE, THICKNESSES, TIPS, line_width, Arrow, BlockArrow, Drawing, Ellipse, Item, Rect,
-                    Reveal, Style, Unknown, block_arrow_from)
+from .model import (ANCHORS, LINE_WIDTH_RE, THICKNESSES, TIPS, line_width, Arrow, BlockArrow, Drawing, Ellipse, Item,
+                    Pin, Rect, Reveal, Style, Unknown, block_arrow_from)
 
 TO_MM = {"": 1.0, "mm": 1.0, "cm": 10.0, "in": 25.4, "bp": 25.4 / 72, "pt": 25.4 / 72.27}
 NUMBER = r"-?(?:\d+\.?\d*|\.\d+)"
@@ -21,6 +21,11 @@ LENGTH = rf"({NUMBER})\s*(mm|cm|in|bp|pt)?"
 POINT = rf"\(\s*{LENGTH}\s*,\s*{LENGTH}\s*\)"
 RECT_RE = re.compile(rf"{POINT}\s*rectangle\s*{POINT}\s*\Z")
 ARROW_RE = re.compile(rf"{POINT}\s*--\s*{POINT}\s*\Z")
+# A line with an end on a named node: "(tdw1.south) -- (80,40)", "(a) -- (b.north east)".
+ENDS_RE = re.compile(r"(\([^()]*\))\s*--\s*(\([^()]*\))\s*\Z")
+NODE_RE = re.compile(r"\(\s*([A-Za-z][\w-]*)\s*(?:\.\s*(" + "|".join(sorted(ANCHORS, key=len, reverse=True))
+                     + r"))?\s*\)\Z")
+POINT_RE = re.compile(rf"{POINT}\Z")
 ELLIPSE_OPTS_RE = re.compile(rf"{POINT}\s*ellipse\s*\[(.*)\]\s*\Z")
 ELLIPSE_AND_RE = re.compile(rf"{POINT}\s*ellipse\s*\(\s*{LENGTH}\s+and\s+{LENGTH}\s*\)\s*\Z")
 CIRCLE_OPTS_RE = re.compile(rf"{POINT}\s*circle\s*\[\s*radius\s*=\s*{LENGTH}\s*\]\s*\Z")
@@ -148,18 +153,31 @@ def _style(opts: list[str], arrow: bool) -> tuple[Style, tuple[str, str]] | None
     return style, (tips[0] if tips else ("none", "none"))
 
 
+def _end(text: str) -> tuple[float, float, Pin | None] | None:
+    """A line's end: (x, y, None) for a coordinate, (0, 0, pin) for a named node, None for anything else."""
+    if match := POINT_RE.match(text):
+        x, y = _point(match.groups(), 0)
+        return x, y, None
+    if match := NODE_RE.match(text):
+        return 0.0, 0.0, Pin(match.group(1), match.group(2))
+    return None
+
+
 def _shape(command: str, reveal: Reveal | None, line: str) -> Item | None:
     parts = _draw_parts(command)
     if parts is None:
         return None
     opts, path = parts
-    if match := ARROW_RE.match(path):
-        found = _style(opts, arrow=True)
-        if found is None:
-            return None
-        style, (start, end) = found
-        (x1, y1), (x2, y2) = _point(match.groups(), 0), _point(match.groups(), 4)
-        return Arrow(x1, y1, x2, y2, style, reveal, line, start=start, end=end)
+    ends = ENDS_RE.match(path)
+    if ends is not None:
+        first, second = _end(ends.group(1)), _end(ends.group(2))
+        if first is not None and second is not None:
+            found = _style(opts, arrow=True)
+            if found is None:
+                return None
+            style, (start, end) = found
+            return Arrow(first[0], first[1], second[0], second[1], style, reveal, line, start=start, end=end,
+                         pin1=first[2], pin2=second[2])
     found = _style(opts, arrow=False)
     if found is None:
         return None

@@ -73,7 +73,9 @@ def draw_command(item: Item) -> str:
     elif isinstance(item, Ellipse):
         path = f"({fmt(item.cx)},{fmt(item.cy)}) ellipse [x radius={fmt(item.rx)}, y radius={fmt(item.ry)}]"
     elif isinstance(item, Arrow):
-        path = f"({fmt(item.x1)},{fmt(item.y1)}) -- ({fmt(item.x2)},{fmt(item.y2)})"
+        first = item.pin1.ref() if item.pin1 else f"({fmt(item.x1)},{fmt(item.y1)})"
+        second = item.pin2.ref() if item.pin2 else f"({fmt(item.x2)},{fmt(item.y2)})"
+        path = f"{first} -- {second}"
     elif isinstance(item, BlockArrow):
         path = " -- ".join(f"({fmt(x)},{fmt(y)})" for x, y in item.corners) + " -- cycle"
     else:

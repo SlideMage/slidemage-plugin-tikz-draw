@@ -171,3 +171,35 @@ def test_fills_rounded_corners_and_a_block_arrow_compile_where_they_should(rende
              if d.get("fill") and (near(d["fill"], BLUE) or near(d["fill"], RED))]
     assert ((20, 30, 60, 50), pytest.approx(BLUE, abs=0.01), 0.5) in fills
     assert ((80, 32, 120, 48), pytest.approx(RED, abs=0.01), 1.0) in fills
+
+
+def test_an_arrow_pinned_to_a_word_follows_it_when_the_text_reflows(render):
+    """P8: an arrow from a fixed point to (tdw1.south), the word "costs" wrapped by \\SMTikzword: its end sits under
+    the word, and after words are added before it (the word moves right) the same block's end follows."""
+    from tikz_draw import pins
+    from tikz_draw.model import Pin
+
+    def slide(before):
+        text = SLIDE.replace("Some text.", f"The revenue rises {before}while the costs stay flat.")
+        start = text.index("costs")
+        text = pins.wrap(text, start, start + 5, "tdw1")
+        return with_drawing(text, Drawing((Arrow(20, 70, 0, 0, pin2=Pin("tdw1", "south")),)))
+
+    def end_and_word(text):
+        (drawings, words), = render(text)
+        lines = [d for d in drawings if d.get("color") and near(d["color"], RED)]
+        assert len(lines) == 1, lines
+        kind, start, end = lines[0]["items"][0]
+        costs = next(w for w in words if w[4] == "costs")
+        return (round(start.x * MM, 1), round(start.y * MM, 1)), (end.x * MM, end.y * MM), costs
+
+    first = slide("")
+    assert "(20,70) -- (tdw1.south)" in first
+    start, end, costs = end_and_word(first)
+    assert start == (20.0, 70.0)
+    assert end[0] == pytest.approx((costs[0] + costs[2]) / 2 * MM, abs=0.3)
+    assert costs[1] * MM < end[1] <= costs[3] * MM + 0.5           # at the word's foot
+
+    start, moved, later = end_and_word(slide("and rises and rises "))
+    assert later[0] > costs[0] + 20                                 # the word moved right
+    assert moved[0] == pytest.approx((later[0] + later[2]) / 2 * MM, abs=0.3)

@@ -1,5 +1,7 @@
 # TikZ drawing release history
 
+Unreleased: Pin a line's end to a word: drag the end onto a word of the slide and drop it there; the line then follows the word when the text changes. The word is wrapped in `\SMTikzword` and the end is written as that node (`(tdw1.south)`); dragging the end off the word or moving the line frees it again, and a word nothing points at is unwrapped. A line pinned to a word shown from a later step appears from that step too. Lines written by hand to `\SMTikzword` or `\SMTikzmark` nodes are shown and can be unpinned. Needs SlideMage 1.2.2-beta.2 for the page's words.
+
 v0.4.0 (2026-12-05, a beta in the private repository): Fill rectangles, ellipses and block arrows with any colour the outline can have, with a transparency in per cent. Round a rectangle's corners. A new shape, the block arrow (B): a broad arrow that can be filled and outlined, with handles for its head and its shaft's width.
 
 v0.3.0 (2026-12-05, not released on its own; in 0.4.0): Each end of a line has its own tip, and a new line has none: the Arrow tool is now Line (L), and the tip menu has a Start and an End section with the tips drawn large enough to tell apart (`{Latex}-{Kite}`, `<-` and the like are read and written). The tip button shows only for lines. The step buttons tell shown from hidden steps at a glance (filled, or an empty dashed box with the number struck through). Copy, cut and paste a shape with Ctrl+C, Ctrl+X, Ctrl+V or the right-click menu, as its TikZ line, on the same slide or another.

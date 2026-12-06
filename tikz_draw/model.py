@@ -181,22 +181,71 @@ class Ellipse:
         return self.cx - self.rx, self.cy - self.ry, self.cx + self.rx, self.cy + self.ry
 
 
+# Where on a named node an arrow end may sit: TikZ's compass anchors and "center". An end pinned to a node with no
+# anchor ("(tdw1)") meets the node's border, as TikZ draws it.
+ANCHORS = ("north", "south", "east", "west", "north east", "north west", "south east", "south west", "center")
+NAME_RE = re.compile(r"[A-Za-z][\w-]*\Z")
+
+
+@dataclass(frozen=True)
+class Pin:
+    """An arrow end pinned to a named node: a word the plugin wrapped in \\SMTikzword{name}{...}, or any node the
+    author named. It follows the word when the text reflows."""
+
+    name: str
+    anchor: str | None = None
+
+    def __post_init__(self) -> None:
+        if not NAME_RE.match(self.name):
+            raise ValueError(f"not a node name the editor writes: {self.name!r}")
+        if self.anchor is not None and self.anchor not in ANCHORS:
+            raise ValueError(f"unknown anchor {self.anchor!r}")
+
+    def ref(self) -> str:
+        """The end as TikZ writes it: "(tdw1.south)", "(tdw1)"."""
+        return f"({self.name}.{self.anchor})" if self.anchor else f"({self.name})"
+
+
 @dataclass(frozen=True)
 class Arrow:
-    x1: float
-    y1: float
-    x2: float
-    y2: float
+    """A line from (x1, y1) to (x2, y2). An end with a pin (`pin1` at the start, `pin2` at the end) is written as the
+    node, and its coordinates are only where the editor last showed it (not compared, not written)."""
+
+    x1: float = field(compare=False)
+    y1: float = field(compare=False)
+    x2: float = field(compare=False)
+    y2: float = field(compare=False)
     style: Style = field(default_factory=Style)
     reveal: Reveal | None = None
     line: str | None = field(default=None, compare=False)    # as read; written back while it still reads as this
     start: str = DEFAULT_TIP    # the tip at (x1, y1), one of TIPS
     end: str = DEFAULT_TIP      # the tip at (x2, y2)
+    pin1: Pin | None = None     # the start pinned to a node
+    pin2: Pin | None = None     # the end pinned to a node
 
     def __post_init__(self) -> None:
         for tip in (self.start, self.end):
             if tip not in TIPS:
                 raise ValueError(f"unknown arrow tip {tip!r}")
+
+    def __eq__(self, other) -> bool:
+        """Equal when written alike: a pinned end's coordinates do not count, a free end's do."""
+        if not isinstance(other, Arrow):
+            return NotImplemented
+        free = [(p is None, c) for p, c in ((self.pin1, (self.x1, self.y1)), (self.pin2, (self.x2, self.y2)))]
+        other_free = [(p is None, c) for p, c in ((other.pin1, (other.x1, other.y1)),
+                                                  (other.pin2, (other.x2, other.y2)))]
+        mine = [c if is_free else None for is_free, c in free]
+        theirs = [c if is_free else None for is_free, c in other_free]
+        return mine == theirs and (self.style, self.reveal, self.start, self.end, self.pin1, self.pin2) == \
+            (other.style, other.reveal, other.start, other.end, other.pin1, other.pin2)
+
+    def __hash__(self) -> int:
+        return hash((self.style, self.reveal, self.start, self.end, self.pin1, self.pin2))
+
+    @property
+    def pins(self) -> tuple["Pin | None", "Pin | None"]:
+        return self.pin1, self.pin2
 
     @property
     def box(self) -> tuple[float, float, float, float]:

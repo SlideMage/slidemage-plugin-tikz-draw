@@ -167,11 +167,11 @@ def _with_box(shape: Shape, left: float, top: float, right: float, bottom: float
 def drag_handle(shape: Shape, handle: str, x: float, y: float) -> Shape:
     """The shape with `handle` moved to the point (mm). A box handle moves its sides; the opposite sides stay. A box
     is kept at least MIN_SIZE_MM: dragging past the opposite side stops there."""
-    if isinstance(shape, Arrow):
+    if isinstance(shape, Arrow):         # a dragged end leaves its word (the overlay pins it again on one)
         if handle == "start":
-            return replace(shape, x1=x, y1=y)
+            return replace(shape, x1=x, y1=y, pin1=None)
         if handle == "end":
-            return replace(shape, x2=x, y2=y)
+            return replace(shape, x2=x, y2=y, pin2=None)
         raise ValueError(f"an arrow has no handle {handle!r}")
     if isinstance(shape, BlockArrow):
         ux, uy, nx, ny = _axis(shape)
@@ -202,9 +202,11 @@ def drag_handle(shape: Shape, handle: str, x: float, y: float) -> Shape:
 
 
 def moved(shape: Shape, dx: float, dy: float) -> Shape:
-    """The shape moved by (dx, dy) mm."""
+    """The shape moved by (dx, dy) mm. An arrow's pinned ends leave their words: it moves as a whole."""
     if isinstance(shape, Ellipse):
         return replace(shape, cx=shape.cx + dx, cy=shape.cy + dy)
+    if isinstance(shape, Arrow):
+        shape = replace(shape, pin1=None, pin2=None)
     return replace(shape, x1=shape.x1 + dx, y1=shape.y1 + dy, x2=shape.x2 + dx, y2=shape.y2 + dy)
 
 
@@ -216,6 +218,10 @@ def snapped(shape: Shape, step: float = SNAP_MM) -> Shape:
     if isinstance(shape, BlockArrow):
         shape = replace(shape, shaft=max(step, snap(shape.shaft, step)), head=max(step, snap(shape.head, step)),
                         head_length=max(step, snap(shape.head_length, step)))
+    if isinstance(shape, Arrow):        # a pinned end is where its word is: not snapped
+        x1, y1 = (shape.x1, shape.y1) if shape.pin1 else (snap(shape.x1, step), snap(shape.y1, step))
+        x2, y2 = (shape.x2, shape.y2) if shape.pin2 else (snap(shape.x2, step), snap(shape.y2, step))
+        return replace(shape, x1=x1, y1=y1, x2=x2, y2=y2)
     return replace(shape, x1=snap(shape.x1, step), y1=snap(shape.y1, step), x2=snap(shape.x2, step),
                    y2=snap(shape.y2, step))
 
