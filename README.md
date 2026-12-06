@@ -11,15 +11,15 @@ millimetres from the page's top-left corner, which you can edit by hand; the nex
 - **Text in shapes:** a rectangle, an ellipse or a block arrow can hold text: select it and click the Text button,
   or double-click it. One line per line; a bare %, # or & is escaped for you, and LaTeX works (`$x^2$`,
   `\textbf{...}`). It is written as a node in the shape's middle, `($(20,30)!0.5!(60,50)$) node[align=center,
-  text width=36mm] {...}`, wrapping at the shape's width less 2 mm a side (a shape with a pinned side or end wraps only
-  at your line breaks, its size being TikZ's to work out). A see-through fill leaves the text opaque.
+  text width=36mm] {...}`, wrapping at the shape's width less 2 mm a side (for a shape with a pinned side or end TikZ works the width out:
+  `text width={max(5mm,abs(\x2-\x1)-4mm)}`, a rectangle's corners first put in `\p1` and `\p2` by a `let`). A see-through fill leaves the text opaque.
   The text dialog also sets the text's colour (the outline's by default, any colour of the colour menu, or a custom
-  one) and size (LaTeX's \tiny to \Huge), and whether it wraps at the shape's width (on by default; off, it breaks
+  one), size (LaTeX's \tiny to \Huge) and line spacing (0.8 to double), and whether it wraps at the shape's width (on by default; off, it breaks
   only at your line breaks, which suits an ellipse). Ctrl+B and Ctrl+I put the selection in \textbf{} or
-  \textit{}. Written as `text=...` and `font=\small` in the node's options.
+  \textit{}. Written as `text=...` and `font=\small\linespread{1.5}\selectfont` in the node's options.
 - **Right-click menu:** besides cut, copy, paste, delete and the drawing order, it offers everything the shape can
-  carry: colour, thickness, line style, arrow tips (lines), fill and transparency and corner rounding (where they
-  apply), Text…, and with text its colour, size and wrapping.
+  carry: line colour, thickness, line style, arrow tips (lines), fill and transparency and corner rounding (where they
+  apply), Text…, and with text its colour, size, line spacing and wrapping.
 - **Line styles:** solid, or TikZ's dashed, densely dashed, loosely dashed, dotted, densely dotted or loosely dotted,
   for any shape's outline or line, from the line style button; new shapes take the last one picked.
 - **Fill and corners:** a rectangle, an ellipse or a block arrow can be filled with any colour the outline can have,

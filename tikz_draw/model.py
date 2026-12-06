@@ -179,13 +179,17 @@ TEXT_SIZES = (("tiny", "Tiny", 5.0), ("scriptsize", "Script size", 7.0), ("footn
               ("Large", "Larger", 14.4), ("LARGE", "Even larger", 17.28), ("huge", "Huge", 20.74),
               ("Huge", "Largest", 24.88))
 TEXT_SIZE_NAMES = tuple(name for name, _, _ in TEXT_SIZES)
+# Line spacings for a shape's text: (factor for \linespread, menu label); None is the font's own.
+LINE_SPREADS = ((0.8, "Tight (0.8)"), (0.9, "Close (0.9)"), (1.2, "Loose (1.2)"), (1.5, "One and a half (1.5)"),
+                (2.0, "Double (2)"))
 
 
 def text_key(shape) -> tuple:
-    """What a shape's text adds to its equality: the text and, while there is text, its colour, size and wrapping."""
+    """What a shape's text adds to its equality: the text and, while there is text, its colour, size, wrapping and
+    line spacing."""
     if not shape.text:
         return (None,)
-    return shape.text, shape.text_color, shape.text_size, shape.text_wrap
+    return shape.text, shape.text_color, shape.text_size, shape.text_wrap, shape.text_spread
 
 
 @dataclass(frozen=True)
@@ -206,6 +210,7 @@ class Rect:
     text_color: str | None = None  # the text's colour (text=...), None: the outline's
     text_size: str | None = None   # one of TEXT_SIZES (font=\\small), None: the slide's size
     text_wrap: bool = True         # wrap at the shape's width (text width=...), else only at line breaks
+    text_spread: float | None = None  # line spacing (\linespread{1.5}), None: the font's own
     name: str | None = None       # set while another shape's end is pinned to one of its points: "tds1"
 
     def _sides(self) -> tuple[float, float, float, float]:
@@ -247,6 +252,7 @@ class Ellipse:
     text_color: str | None = None  # the text's colour (text=...), None: the outline's
     text_size: str | None = None   # one of TEXT_SIZES (font=\\small), None: the slide's size
     text_wrap: bool = True         # wrap at the shape's width (text width=...), else only at line breaks
+    text_spread: float | None = None  # line spacing (\linespread{1.5}), None: the font's own
     name: str | None = None       # set while another shape's end is pinned to one of its points: "tds1"
 
     def _sides(self) -> tuple[float, float, float, float]:
@@ -418,6 +424,7 @@ class BlockArrow:
     text_color: str | None = None  # the text's colour (text=...), None: the outline's
     text_size: str | None = None   # one of TEXT_SIZES (font=\\small), None: the slide's size
     text_wrap: bool = True         # wrap at the shape's width (text width=...), else only at line breaks
+    text_spread: float | None = None  # line spacing (\linespread{1.5}), None: the font's own
     name: str | None = None       # set while another shape's end is pinned to one of its points: "tds1"
 
     def __eq__(self, other) -> bool:

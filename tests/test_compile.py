@@ -331,3 +331,30 @@ def test_text_colour_and_size_compile(render):
     plain = next(s for s in spans if s["text"].strip() == "Plain")
     assert bigger["color"] == 0 and plain["color"] == 0xCC0000          # black, and the outline's marker red
     assert bigger["size"] > plain["size"] * 1.4
+
+
+def test_a_pinned_box_wraps_its_text_and_line_spacing_spreads_it(render):
+    """A rectangle with a corner on a word wraps its text at the width TikZ works out for it (user, 2026-12-06: the
+    wrap setting held for pinned shapes too); \\linespread puts the lines further apart than the plain spacing."""
+    from tikz_draw import pins
+    from tikz_draw.model import Pin
+
+    text = SLIDE.replace("Some text.", "The revenue rises while the costs stay flat.")
+    start = text.index("costs")
+    text = pins.wrap(text, start, start + 5, "tdw1")
+    words = "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda omicron"
+    drawing = Drawing((Rect(10, 80, 0, 0, side_pins=(None, None, Pin("tdw1", "south east"), Pin("tdw1", "south east")),
+                            text=words, text_spread=2.0),
+                       Rect(100, 40, 140, 85, text=words)))
+    (drawings, found), = render(with_drawing(text, drawing))
+    red = sorted((tuple(v * MM for v in d["rect"]) for d in drawings if d.get("color") and near(d["color"], RED)))
+    pinned_box, plain_box = red
+
+    def lines(box):
+        inside = [w for w in found if w[4] in words.split() and box[0] <= w[0] * MM <= box[2]]
+        assert len(inside) == 12
+        assert all(box[0] + 1.5 < w[0] * MM and w[2] * MM < box[2] - 1.5 for w in inside)     # within its margins
+        return sorted({round(w[3] * MM, 1) for w in inside})
+    spread, plain = lines(pinned_box), lines(plain_box)
+    assert len(spread) > 1 and len(plain) > 1                                                 # both wrapped
+    assert (spread[1] - spread[0]) > 1.6 * (plain[1] - plain[0])

@@ -14,7 +14,7 @@ from dataclasses import dataclass, replace
 
 from .model import (ANCHORS, DASHES, TEXT_SIZE_NAMES, LINE_WIDTH_RE, THICKNESSES, TIPS, line_width, Arrow, BlockArrow, Drawing, Ellipse, Item,
                     Pin, Rect, Reveal, Spot, Style, Unknown, block_arrow_from)
-from .tikz_write import block_corners, draw_command, pinned
+from .tikz_write import block_corners, draw_command
 
 TO_MM = {"": 1.0, "mm": 1.0, "cm": 10.0, "in": 25.4, "bp": 25.4 / 72, "pt": 25.4 / 72.27}
 NUMBER = r"-?(?:\d+\.?\d*|\.\d+)"
@@ -229,7 +229,8 @@ def _corner(text: str):
 
 
 # The node with a shape's text, at the end of its path (tikz_write.text_tail).
-TEXT_NODE_RE = re.compile(r"\s+\(\$[^$]*\$\)\s*node\s*\[([^\]]*)\]\s*\{")
+TEXT_NODE_RE = re.compile(r"\s+(?:let\s+\\p1\s*=[^;$]*?\s+in\s+)?\(\$[^$]*\$\)\s*node\s*\[([^\]]*)\]\s*\{")
+SPREAD_RE = r"\\linespread\{(\d+(?:\.\d+)?)\}\\selectfont"
 
 
 def _text(path: str) -> tuple[str, str, str | None, str]:
@@ -250,15 +251,18 @@ def _text(path: str) -> tuple[str, str, str | None, str]:
 
 
 def _text_options(options: str) -> dict:
-    """The text's colour, size and wrapping from its node's options (the writer checks the rest)."""
-    found = {"text_color": None, "text_size": None, "text_wrap": False}
+    """The text's colour, size, wrapping and line spacing from its node's options (the writer checks the rest)."""
+    found = {"text_color": None, "text_size": None, "text_wrap": False, "text_spread": None}
     for opt in split_options(options):
         if opt.startswith("text width"):
             found["text_wrap"] = True
         elif (match := re.fullmatch(r"text\s*=\s*(.+)", opt)) and COLOR_RE.match(match.group(1).strip()):
             found["text_color"] = match.group(1).strip()
-        elif (match := re.fullmatch(r"font\s*=\s*\\(\w+)", opt)) and match.group(1) in TEXT_SIZE_NAMES:
-            found["text_size"] = match.group(1)
+        elif match := re.fullmatch(r"font\s*=\s*(?:\\([a-zA-Z]+))?(?:" + SPREAD_RE + r")?", opt):
+            if match.group(1) in TEXT_SIZE_NAMES:
+                found["text_size"] = match.group(1)
+            if match.group(2):
+                found["text_spread"] = float(match.group(2))
     return found
 
 
@@ -292,8 +296,6 @@ def _shape(command: str, reveal: Reveal | None, line: str) -> Item | None:
         if not isinstance(shape, (Rect, Ellipse, BlockArrow)):
             return None
         found = _text_options(text_opts)
-        if pinned(shape):
-            found["text_wrap"] = True      # a pinned shape wraps only at line breaks whatever the setting
         shape = replace(shape, text=text, **found)
         if _squeezed(draw_command(shape)).find(_squeezed(tail)) < 0:
             return None             # a node not where or how the editor writes it: kept as written

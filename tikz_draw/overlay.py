@@ -28,18 +28,18 @@ from dataclasses import replace
 
 from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt
 from PySide6.QtGui import (QColor, QGuiApplication, QIcon, QKeySequence, QPainter, QPainterPath, QPainterPathStroker,
-                           QPen, QPixmap, QTransform)
+                           QFontMetricsF, QPen, QPixmap, QTextLayout, QTextOption, QTransform)
 from PySide6.QtWidgets import (QColorDialog, QDialog, QFrame, QGridLayout, QHBoxLayout, QInputDialog, QLabel, QMenu, QToolButton,
                                QVBoxLayout, QWidget, QWidgetAction)
 
 from . import geometry as g, pins, spots
-from .model import (DASHES, DASH_LABELS, TEXT_SIZES, dash_pattern, DEFAULT_COLOR, DEFAULT_THICKNESS, NEW_THICKNESS, FILLED, MENU_THICKNESSES, ROUNDED, TIP_LABELS, TIPS, Arrow,
+from .model import (DASHES, DASH_LABELS, LINE_SPREADS, TEXT_SIZES, dash_pattern, DEFAULT_COLOR, DEFAULT_THICKNESS, NEW_THICKNESS, FILLED, MENU_THICKNESSES, ROUNDED, TIP_LABELS, TIPS, Arrow,
                     BlockArrow, Drawing, Ellipse, Pin, Rect, Spot, Style, is_shape, line_width, reveal_for, width_pt)
 from .text_dialog import TextDialog
 from .tips import tip_shape
 from .source_block import BlockError, drawing_of, with_drawing
 from .tikz_read import DEFINECOLOR_RE, read_line
-from .tikz_write import CUSTOM_PREFIX, tex_to_text, text_to_tex, text_width, write_line, with_custom_color
+from .tikz_write import CUSTOM_PREFIX, tex_to_text, text_to_tex, wrap_width, write_line, with_custom_color
 
 # The colour menu: the marker red and black first, then the deck's theme colours by their LaTeX names. The deck's own
 # values come from the page (PreviewPage.colors, SlideMage 1.2.2); these are SlideMage_setup.tex's, for SlideMage 1.2.1
@@ -351,7 +351,7 @@ class DrawOverlay(QWidget):
             button.clicked.connect(lambda _=False, key=key: self.set_tool(key))
             row.addWidget(button)
             self.tool_buttons[key] = button
-        self.color_button = self.host.IconButton("palette", "Colour")
+        self.color_button = self.host.IconButton("palette", "Line colour")
         self.color_button.clicked.connect(self._color_menu)
         self.width_button = self.host.IconButton("line_weight", "Thickness")
         self.width_button.clicked.connect(self._width_menu)
@@ -1053,11 +1053,12 @@ class DrawOverlay(QWidget):
 
     def set_text_style(self, custom: bool = False, **changes) -> None:
         """Change the selected shape's text: any of text, color (None: the outline's; an RRGGBB with `custom`), size
-        (None or a TEXT_SIZES name), wrap."""
+        (None or a TEXT_SIZES name), wrap, spread (None or a line spacing factor)."""
         index = self.selected
         if not isinstance(self.selected_shape(), TEXTED):
             return
-        names = {"text": "text", "color": "text_color", "size": "text_size", "wrap": "text_wrap"}
+        names = {"text": "text", "color": "text_color", "size": "text_size", "wrap": "text_wrap",
+                 "spread": "text_spread"}
         fields = {names[k]: v for k, v in changes.items()}
         rgb = None
         if custom and fields.get("text_color") is not None:
@@ -1079,12 +1080,12 @@ class DrawOverlay(QWidget):
             return
         dialog = TextDialog(self, tex_to_text(shape.text) if shape.text else "", self._color_entries(),
                             lambda rgb: self.host.icon("circle", rgb), shape.text_color, shape.text_size,
-                            shape.text_wrap)
+                            shape.text_wrap, shape.text_spread)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
-        text, color, size, wrap = dialog.values()
+        text, color, size, wrap, spread = dialog.values()
         custom = color[1] if isinstance(color, tuple) else None
-        self.set_text(text, color=custom or color, custom=custom is not None, size=size, wrap=wrap)
+        self.set_text(text, color=custom or color, custom=custom is not None, size=size, wrap=wrap, spread=spread)
 
     def set_rounded(self, radius: float | None) -> None:
         """Round the corners of the selected rectangle or block arrow (and new ones) by `radius` mm; None: sharp."""
@@ -1247,7 +1248,7 @@ class DrawOverlay(QWidget):
         shape = self.selected_shape() if selected else None
         if shape is not None:       # what this shape can carry, as the palette sets it
             menu.addSeparator()
-            entries = [("Colour", self.color_menu), ("Thickness", self.width_menu), ("Line style", self.dash_menu)]
+            entries = [("Line colour", self.color_menu), ("Thickness", self.width_menu), ("Line style", self.dash_menu)]
             if isinstance(shape, Arrow):
                 entries.append(("Arrow tips", self.tip_menu))
             if isinstance(shape, FILLED):
@@ -1260,9 +1261,10 @@ class DrawOverlay(QWidget):
                 menu.addMenu(sub)
             if isinstance(shape, TEXTED):
                 menu.addSeparator()
-                menu.addAction("Text…", self.edit_text).setToolTip("The text, its colour, size and wrapping")
+                menu.addAction("Text…", self.edit_text).setToolTip("The text, its colour, size, wrapping and spacing")
                 if shape.text:
-                    for label, build in (("Text colour", self.text_color_menu), ("Text size", self.text_size_menu)):
+                    for label, build in (("Text colour", self.text_color_menu), ("Text size", self.text_size_menu),
+                                         ("Line spacing", self.text_spread_menu)):
                         sub = build()
                         sub.setTitle(label)
                         menu.addMenu(sub)
@@ -1309,6 +1311,19 @@ class DrawOverlay(QWidget):
             action.setCheckable(True)
             action.setChecked(name == current)
             action.setToolTip("As the slide's text" if name is None else f"LaTeX's \\{name}")
+        return menu
+
+    def text_spread_menu(self) -> QMenu:
+        """The selected shape's line spacing: the font's own, or one of LINE_SPREADS."""
+        menu = self._menu()
+        shape = self.selected_shape()
+        current = shape.text_spread if isinstance(shape, TEXTED) else None
+        for spread, label in ((None, "Normal"), *LINE_SPREADS):
+            action = menu.addAction(label, lambda spread=spread: self.set_text_style(spread=spread))
+            action.setCheckable(True)
+            action.setChecked(spread == current)
+            action.setToolTip("The font's own line spacing" if spread is None
+                              else f"The lines {spread:g} times as far apart (\\linespread{{{spread:g}}})")
         return menu
 
     def contextMenuEvent(self, event) -> None:
@@ -1621,23 +1636,30 @@ class DrawOverlay(QWidget):
         if not getattr(shape, "text", None):
             return
         (ax, ay), (bx, by) = spots.points(shape)
-        left, _, right, _ = shape.box
-        width = text_width(shape) or max(5.0, right - left - 4.0)
         cx, cy = page.to_px((ax + bx) / 2, (ay + by) / 2)
-        w = width * page.px_per_mm
+        w = wrap_width(shape) * page.px_per_mm
         if not shape.text_wrap:
             w = page.rect[2]                # wide enough: only the line breaks break it
-        h = page.rect[3]
         font = painter.font()
         size_pt = next((pt for name, _, pt in TEXT_SIZES if name == shape.text_size), TEXT_PT)
         font.setPixelSize(max(6, round(size_pt * page.rect[2] / page.size_pt[0])))
         if shape.text_color is not None:
             color = QColor(paint_color(shape.text_color, self.drawing, self.host.theme().text, self.page))
+        layout = QTextLayout(tex_to_text(shape.text).replace("\n", " "), font)
+        option = QTextOption(Qt.AlignmentFlag.AlignHCenter)
+        option.setWrapMode(QTextOption.WrapMode.WordWrap)
+        layout.setTextOption(option)
+        pitch = QFontMetricsF(font).lineSpacing() * (shape.text_spread or 1.0)
+        top = 0.0
+        layout.beginLayout()
+        while (line := layout.createLine()).isValid():
+            line.setLineWidth(w)
+            line.setPosition(QPointF(0, top))
+            top += pitch
+        layout.endLayout()
         painter.save()
-        painter.setFont(font)
         painter.setPen(color)
-        painter.drawText(QRectF(cx - w / 2, cy - h / 2, w, h),
-                         int(Qt.AlignmentFlag.AlignCenter) | int(Qt.TextFlag.TextWordWrap), tex_to_text(shape.text))
+        layout.draw(painter, QPointF(cx - w / 2, cy - top / 2))
         painter.restore()
 
     def _paint_spots(self, painter: QPainter, page: g.PageMap) -> None:

@@ -125,9 +125,27 @@ def pinned(item: Item) -> bool:
 
 def text_width(item: Item) -> float | None:
     """The width the text of a shape wraps at (mm), from where it is; None when it wraps only where the text has
-    line breaks: wrapping turned off, or a shape with a pinned side or end (its size is TikZ's to work out)."""
+    line breaks (wrapping turned off) or when TikZ works it out (a shape with a pinned side or end: pinned_width)."""
     if not item.text_wrap or pinned(item):
         return None
+    return wrap_width(item)
+
+
+def pinned_width(item: Item) -> str:
+    """text_width for a shape with a pinned side or end, as TikZ works it out from the points \\p1 and \\p2 (and a
+    block arrow's head length \\n2): "{max(5mm,abs(\\x2-\\x1)-4mm)}"."""
+    margins = f"{fmt(2 * TEXT_MARGIN_MM)}mm"
+    if isinstance(item, Rect):
+        width = f"abs(\\x2-\\x1)-{margins}"
+    elif isinstance(item, Ellipse):
+        width = f"0.7*abs(\\x2-\\x1)-{margins}"
+    else:
+        width = f"veclen(\\x2-\\x1,\\y2-\\y1)-\\n2-{margins}"
+    return f"{{max({fmt(MIN_TEXT_WIDTH_MM)}mm,{width})}}"
+
+
+def wrap_width(item: Item) -> float:
+    """The width (mm) the shape's text wraps at, from where the editor has it."""
     if isinstance(item, Rect):
         width = abs(item.x2 - item.x1) - 2 * TEXT_MARGIN_MM
     elif isinstance(item, Ellipse):
@@ -141,20 +159,29 @@ def text_width(item: Item) -> float | None:
 def text_tail(item: Item, first: str, second: str) -> str:
     """The node with the shape's text, centred between its points `first` and `second` (as the path writes them):
     " ($(20,30)!0.5!(60,50)$) node[align=center, text width=36mm] {Text}"; "" without text. A see-through fill
-    would make the text see-through too: it keeps text opacity=1."""
+    would make the text see-through too: it keeps text opacity=1. A pinned shape's text width is TikZ's to work out
+    from its points: a rectangle's are put in \\p1 and \\p2 first (" let \\p1 = ..., \\p2 = ... in ($(\\p1)!..."),
+    an ellipse's and a block arrow's path has them already."""
     if not getattr(item, "text", None):
         return ""
-    opts = ["align=center"]
+    opts, let = ["align=center"], ""
     width = text_width(item)
     if width is not None:
         opts.append(f"text width={fmt(width)}mm")
+    elif item.text_wrap and pinned(item):
+        opts.append(f"text width={pinned_width(item)}")
+        if isinstance(item, Rect):
+            let, first, second = f" let \\p1 = {first}, \\p2 = {second} in", "(\\p1)", "(\\p2)"
     if item.style.fill_opacity is not None:
         opts.append("text opacity=1")
     if item.text_color is not None:
         opts.append(f"text={item.text_color}")
-    if item.text_size is not None:
-        opts.append(f"font=\\{item.text_size}")
-    return f" ($ {first}!0.5!{second} $) node[{', '.join(opts)}] {{{item.text}}}".replace("$ (", "$(").replace(") $", ")$")
+    font = (f"\\{item.text_size}" if item.text_size is not None else "") \
+        + (f"\\linespread{{{fmt(item.text_spread)}}}\\selectfont" if item.text_spread is not None else "")
+    if font:
+        opts.append(f"font={font}")
+    node = f" ($ {first}!0.5!{second} $) node[{', '.join(opts)}] {{{item.text}}}".replace("$ (", "$(").replace(") $", ")$")
+    return let + node
 
 
 def draw_command(item: Item) -> str:

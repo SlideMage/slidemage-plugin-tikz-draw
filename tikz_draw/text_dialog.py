@@ -1,23 +1,25 @@
 # SPDX-FileCopyrightText: 2026 Stefan Palan
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The dialog for a shape's text: the text (Ctrl+B bold, Ctrl+I italic), its colour and size, and whether it wraps
-at the shape's width."""
+"""The dialog for a shape's text: the text (Ctrl+B bold, Ctrl+I italic), its colour, size and line spacing, and
+whether it wraps at the shape's width."""
 from __future__ import annotations
 
 from PySide6.QtCore import QEvent, Qt
 from PySide6.QtWidgets import (QCheckBox, QColorDialog, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QLabel,
                                QPlainTextEdit, QVBoxLayout)
 
-from .model import TEXT_SIZES
+from .model import LINE_SPREADS, TEXT_SIZES
 
 CUSTOM = "__custom__"
 
 
 class TextDialog(QDialog):
     """`colors`: the colour menu's (name, "#rrggbb", label); `icon(rgb)`: a swatch. After exec, values() is (text as
-    typed, colour: None for the outline's, a name, or ("custom", "RRGGBB"), size: None or a TEXT_SIZES name, wrap)."""
+    typed, colour: None for the outline's, a name, or ("custom", "RRGGBB"), size: None or a TEXT_SIZES name, wrap,
+    spread: None or a line spacing factor)."""
 
-    def __init__(self, parent, text: str, colors: list, icon, color: str | None, size: str | None, wrap: bool) -> None:
+    def __init__(self, parent, text: str, colors: list, icon, color: str | None, size: str | None, wrap: bool,
+                 spread: float | None = None) -> None:
         super().__init__(parent)
         self.setWindowTitle("Text in the shape")
         self._icon = icon
@@ -48,6 +50,15 @@ class TextDialog(QDialog):
             self.size.setItemData(self.size.count() - 1, f"\\{name}", Qt.ItemDataRole.ToolTipRole)
         self.size.setCurrentIndex(max(0, self.size.findData(size)))
         form.addRow("Size", self.size)
+        self.spread = QComboBox()
+        self.spread.addItem("Normal", None)
+        for factor, label in LINE_SPREADS:
+            self.spread.addItem(label, factor)
+        if spread is not None and self.spread.findData(spread) < 0:
+            self.spread.addItem(f"{spread:g}", spread)     # a spacing written by hand: kept
+        self.spread.setCurrentIndex(max(0, self.spread.findData(spread)))
+        self.spread.setToolTip("How far apart the lines are (\\linespread)")
+        form.addRow("Line spacing", self.spread)
         self.wrap = QCheckBox("Wrap lines at the shape's width")
         self.wrap.setToolTip("Off: the text breaks only where you start a new line")
         self.wrap.setChecked(wrap)
@@ -92,4 +103,5 @@ class TextDialog(QDialog):
         self._last = index
 
     def values(self) -> tuple:
-        return self.edit.toPlainText(), self.color.currentData(), self.size.currentData(), self.wrap.isChecked()
+        return (self.edit.toPlainText(), self.color.currentData(), self.size.currentData(), self.wrap.isChecked(),
+                self.spread.currentData())

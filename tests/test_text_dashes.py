@@ -43,8 +43,19 @@ def test_typed_text_becomes_latex_and_back():
     (Rect(0, 0, 4, 4, Style(fill="black", fill_opacity=0.5), text="t"),
      "node[align=center, text width=5mm, text opacity=1] {t}"),
     (Rect(20, 30, 60, 50, side_pins=(None, Pin("tdw1", "south"), None, None), text="x"),
-     "($(20,0 |- tdw1.south)!0.5!(60,50)$) node[align=center] {x}"),
-    (BlockArrow(10, 20, 50, 20, pin2=Pin("tdw1"), text="go {\\bf x}"), "($(\\p1)!0.5!(\\p2)$) node[align=center] {go {\\bf x}}"),
+     "(60,50) let \\p1 = (20,0 |- tdw1.south), \\p2 = (60,50) in ($(\\p1)!0.5!(\\p2)$) "
+     "node[align=center, text width={max(5mm,abs(\\x2-\\x1)-4mm)}] {x}"),        # TikZ works out the width
+    (Rect(20, 30, 60, 50, side_pins=(None, Pin("tdw1", "south"), None, None), text="x", text_wrap=False),
+     "(60,50) ($(20,0 |- tdw1.south)!0.5!(60,50)$) node[align=center] {x}"),     # not wrapped: read back so
+    (Ellipse(50, 50, 10, 6, side_pins=(Pin("tdw1", "west"), None, None, None), text="e"),
+     "($(\\p1)!0.5!(\\p2)$) node[align=center, text width={max(5mm,0.7*abs(\\x2-\\x1)-4mm)}] {e}"),
+    (Ellipse(50, 50, 10, 6, side_pins=(Pin("tdw1", "west"), None, None, None), text="e", text_wrap=False),
+     "($(\\p1)!0.5!(\\p2)$) node[align=center] {e}"),
+    (Rect(0, 0, 10, 10, text="s", text_size="Large", text_spread=1.5),
+     "node[align=center, text width=6mm, font=\\Large\\linespread{1.5}\\selectfont] {s}"),
+    (BlockArrow(10, 20, 50, 20, pin2=Pin("tdw1"), text="go {\\bf x}", text_spread=0.8),
+     "($(\\p1)!0.5!(\\p2)$) node[align=center, text width={max(5mm,veclen(\\x2-\\x1,\\y2-\\y1)-\\n2-4mm)}, "
+     "font=\\linespread{0.8}\\selectfont] {go {\\bf x}}"),
 ])
 def test_text_is_written_as_a_node_in_the_middle_and_read_back(shape, tail):
     line = write_line(shape)
@@ -122,7 +133,7 @@ def test_text_in_a_shape_from_the_button_or_a_double_click(drawn, monkeypatch):
     assert widget.selected == 0
     QTest.mouseDClick(widget, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, px(30, 10))
     assert [a[0] for a in asked] == ["", "Costs 50 %\nand more"]  # the double-click shows the text as typed
-    assert asked[1][1:] == (None, None, True)                       # the outline's colour, the slide's size, wrapped
+    assert asked[1][1:] == (None, None, True, None)     # the outline's colour, the slide's size, wrapped, normal spacing
     widget.grab()                                                   # the text paints until the render shows it
     drag(widget, px(50, 30), px(70, 40))                            # resized: the text wraps at the new width
     assert "text width=56mm" in host.text
@@ -147,10 +158,12 @@ def test_the_text_dialog_sets_colour_size_and_wrapping_and_ctrl_b_ctrl_i_format(
         dialog.color.setCurrentIndex(dialog.color.findData("black"))
         dialog.size.setCurrentIndex(dialog.size.findData("small"))
         dialog.wrap.setChecked(False)
+        dialog.spread.setCurrentIndex(dialog.spread.findData(1.5))
         return QtWidgets.QDialog.DialogCode.Accepted
     monkeypatch.setattr(TextDialog, "exec", answer)
     widget.edit_text()
-    assert "node[align=center, text=black, font=\\small] {\\textbf{Plain} \\textit{it}};" in host.text
+    assert ("node[align=center, text=black, font=\\small\\linespread{1.5}\\selectfont] {\\textbf{Plain} \\textit{it}};"
+            in host.text)
     assert widget.selected == 0
     widget.grab()                                   # coloured, sized, unwrapped text paints
 
@@ -178,11 +191,11 @@ def test_the_context_menu_offers_what_the_shape_can_carry(drawn):
         return [a.menu().title() if a.menu() else a.text() for a in menu.actions() if not a.isSeparator()]
     widget.selected = 1                             # the line
     labels = titles(widget.context_menu())
-    assert {"Colour", "Thickness", "Line style", "Arrow tips"} <= set(labels)
+    assert {"Line colour", "Thickness", "Line style", "Arrow tips"} <= set(labels)
     assert not {"Fill and transparency", "Corner rounding", "Text…"} & set(labels)
     widget.selected = 0                             # the rectangle, no text yet
     labels = titles(widget.context_menu())
-    assert {"Colour", "Thickness", "Line style", "Fill and transparency", "Corner rounding", "Text…"} <= set(labels)
+    assert {"Line colour", "Thickness", "Line style", "Fill and transparency", "Corner rounding", "Text…"} <= set(labels)
     assert "Arrow tips" not in labels and "Text colour" not in labels
     menu = widget.context_menu()
     style = next(a.menu() for a in menu.actions() if a.menu() and a.menu().title() == "Line style")
@@ -190,7 +203,13 @@ def test_the_context_menu_offers_what_the_shape_can_carry(drawn):
     assert "\\draw[dashed] (10,10) rectangle (50,30);" in host.text and widget.selected == 0
     widget.set_text("Hi")
     menu = widget.context_menu()
-    assert {"Text colour", "Text size", "Wrap text at the shape's width"} <= set(titles(menu))
+    assert {"Text colour", "Text size", "Line spacing", "Wrap text at the shape's width"} <= set(titles(menu))
+    spacing = next(a.menu() for a in menu.actions() if a.menu() and a.menu().title() == "Line spacing")
+    assert [a.text() for a in spacing.actions() if a.isChecked()] == ["Normal"]
+    next(a for a in spacing.actions() if a.text().startswith("Double")).trigger()
+    assert "font=\\linespread{2}\\selectfont] {Hi};" in host.text
+    spacing = next(a.menu() for a in widget.context_menu().actions() if a.menu() and a.menu().title() == "Line spacing")
+    next(a for a in spacing.actions() if a.text() == "Normal").trigger()
     sizes = next(a.menu() for a in menu.actions() if a.menu() and a.menu().title() == "Text size")
     next(a for a in sizes.actions() if a.text() == "Large").trigger()
     colours = next(a.menu() for a in widget.context_menu().actions() if a.menu() and a.menu().title() == "Text colour")
@@ -198,3 +217,34 @@ def test_the_context_menu_offers_what_the_shape_can_carry(drawn):
     next(a for a in colours.actions() if a.toolTip().startswith("black ")).trigger()
     next(a for a in widget.context_menu().actions() if a.text() == "Wrap text at the shape's width").trigger()
     assert "node[align=center, text=black, font=\\large] {Hi};" in host.text
+
+
+def test_a_pinned_shape_keeps_its_wrap_setting_and_the_menu_shows_it(qapp, monkeypatch):
+    """The user's ellipse with a side on a node (jt8, 2026-12-06): wrapping turned off in the dialog stays off, and
+    the context menu's tick follows it."""
+    line = ("\\draw[line width=1pt] let \\p1 = (tdw1.south), \\p2 = (113.5,78) in ($(\\p1)!0.5!(\\p2)$) ellipse "
+            "[x radius={abs(\\x2-\\x1)/2}, y radius={abs(\\y2-\\y1)/2}] ($(\\p1)!0.5!(\\p2)$) "
+            "node[align=center, font=\\Large] {A test};")
+    assert read_line(line).text_wrap is False
+    shape = Ellipse(90, 60, 20, 10, side_pins=(None, Pin("tdw1", "south"), None, None), text="A test",
+                    text_size="Large")
+    widget = DrawOverlay(Host(with_drawing(SLIDE, Drawing((shape,)))), Context(page()))
+    host = widget.host
+    widget.resize(800, 450)
+    widget.selected = 0
+
+    def wrap_tick():
+        return next(a for a in widget.context_menu().actions() if a.text() == "Wrap text at the shape's width")
+    assert wrap_tick().isChecked() and "text width={max(5mm,0.7*abs(\\x2-\\x1)-4mm)}" in host.text
+
+    def answer(dialog):
+        assert dialog.wrap.isChecked()
+        dialog.wrap.setChecked(False)
+        return QtWidgets.QDialog.DialogCode.Accepted
+    monkeypatch.setattr(TextDialog, "exec", answer)
+    widget.edit_text()
+    assert "node[align=center, font=\\Large] {A test};" in host.text and not wrap_tick().isChecked()
+    wrap_tick().trigger()
+    assert "text width={max(" in host.text and wrap_tick().isChecked()
+    widget.grab()
+    widget.deleteLater()
