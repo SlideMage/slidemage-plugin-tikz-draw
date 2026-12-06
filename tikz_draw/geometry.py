@@ -175,7 +175,7 @@ def _with_box(shape: Shape, left: float, top: float, right: float, bottom: float
 
 def drag_handle(shape: Shape, handle: str, x: float, y: float) -> Shape:
     """The shape with `handle` moved to the point (mm). A box handle moves its sides; the opposite sides stay. A box
-    is kept at least MIN_SIZE_MM: dragging past the opposite side stops there."""
+    handle dragged past the opposite side turns the box over (user, 2026-12-06); it is kept at least MIN_SIZE_MM."""
     if isinstance(shape, Arrow):         # a dragged end leaves its word (the overlay pins it again on one)
         if handle == "start":
             return replace(shape, x1=x, y1=y, pin1=None)
@@ -199,18 +199,36 @@ def drag_handle(shape: Shape, handle: str, x: float, y: float) -> Shape:
     if handle not in HANDLES:
         raise ValueError(f"unknown handle {handle!r}")
     # The sides the handle moves leave their words (the overlay pins them again on one); the others stay pinned.
-    side_pins = tuple(None if k in HANDLE_SIDES[handle] else pin for k, pin in enumerate(shape.side_pins))
-    shape = replace(shape, side_pins=side_pins)
-    left, top, right, bottom = shape.box
-    if "w" in handle:
-        left = min(x, right - MIN_SIZE_MM)
-    if "e" in handle:
-        right = max(x, left + MIN_SIZE_MM)
-    if handle.startswith("n"):
-        top = min(y, bottom - MIN_SIZE_MM)
-    if handle.startswith("s"):
-        bottom = max(y, top + MIN_SIZE_MM)
-    return _with_box(shape, left, top, right, bottom)
+    pins = [None if k in HANDLE_SIDES[handle] else pin for k, pin in enumerate(shape.side_pins)]
+    sides = list(shape.box)
+    for k in HANDLE_SIDES[handle]:
+        sides[k], crossed = _side_to(sides, k, x if k % 2 == 0 else y)
+        if crossed:             # dragged past the opposite side: the box turns over, the sides swap
+            o = (k + 2) % 4
+            sides[k], sides[o] = sides[o], sides[k]
+            pins[k], pins[o] = pins[o], pins[k]
+    return _with_box(replace(shape, side_pins=tuple(pins)), *sides)
+
+
+def _side_to(sides: list, k: int, value: float) -> tuple[float, bool]:
+    """Side `k` of the box `sides` moved to `value`, at least MIN_SIZE_MM from the opposite side, and whether it
+    crossed that side."""
+    opposite, before = sides[(k + 2) % 4], k < 2           # left and top come before their opposite sides
+    if abs(value - opposite) < MIN_SIZE_MM:
+        value = opposite - MIN_SIZE_MM if before else opposite + MIN_SIZE_MM
+    return value, (value > opposite) == before
+
+
+def landed_handle(shape: Shape, handle: str, x: float, y: float) -> str:
+    """The handle a box's `handle` is once dragged to the point (mm): "se" dragged above and left of the box's other
+    corner is its "nw", and so on."""
+    if handle not in HANDLE_SIDES:
+        return handle
+    sides = list(shape.box)
+    flip = {"n": "s", "s": "n", "e": "w", "w": "e"}
+    return "".join(flip[c] if _side_to(sides, k, x if k % 2 == 0 else y)[1] else c
+                   for c, k in zip(handle, HANDLE_SIDES[handle] if len(handle) == 1
+                                   else (HANDLE_SIDES[handle][1], HANDLE_SIDES[handle][0])))
 
 
 def moved(shape: Shape, dx: float, dy: float) -> Shape:

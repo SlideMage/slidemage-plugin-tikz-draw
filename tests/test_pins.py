@@ -284,11 +284,11 @@ def test_a_rectangle_corner_and_an_ellipse_side_dragged_onto_words_are_pinned(qa
         assert rect.side_pins[1:3] == (Pin("tdw1", "south east"),) * 2 and (rect.x1, rect.y2) == (5, 65)
 
         widget.selected = 1
-        drag(widget, px(110, 60), px(70, 22.5))         # the ellipse's right side onto "costs", at its west
+        drag(widget, px(110, 60), px(70, 22.5))         # the ellipse's right side past its left, onto "costs" (west)
         ellipse = drawing_of(host.text).items[1]
-        assert ellipse.side_pins == (None, None, Pin("tdw2", "west"), None)
-        assert "let \\p1 = (90,55), \\p2 = (tdw2.west |- 0,65) in" in host.text
-        assert widget.resolved(ellipse).box == pytest.approx((90, 55, 70, 65))
+        assert ellipse.side_pins == (Pin("tdw2", "west"), None, None, None)       # turned over: now its left side
+        assert "let \\p1 = (tdw2.west |- 0,55), \\p2 = (90,65) in" in host.text
+        assert widget.resolved(ellipse).box == pytest.approx((70, 55, 90, 65))
 
         widget.selected = 0
         drag(widget, px(20, 50), px(25, 50))            # moving the rectangle frees it; "revenue" is unwrapped

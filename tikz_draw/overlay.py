@@ -80,6 +80,8 @@ ARROW_LENGTH = 20.0
 LAYERS = (("front", "Bring to front", Qt.Key.Key_PageUp, True),
           ("forward", "Bring forward", Qt.Key.Key_PageUp, False),
           ("backward", "Send backward", Qt.Key.Key_PageDown, False), ("back", "Send to back", Qt.Key.Key_PageDown, True))
+LAYER_TIPS = {"front": "Draw it on top of all other shapes", "forward": "Draw it above the next shape",
+              "backward": "Draw it below the shape under it", "back": "Draw it below all other shapes"}
 
 
 def page_colors(page) -> dict[str, str]:
@@ -312,6 +314,8 @@ class DrawOverlay(QWidget):
         self.pin_boxes: dict[str, tuple[float, float, float, float]] = {}   # node name -> its box on the page, mm
         self._pins_slide = None                 # the slide pin_boxes belong to
         self._held: tuple | None = None         # (slide, selected) while the Preview shows no page between renders
+        self._rendering = False                 # a render the overlay asked for is on its way
+        self._page_rect = (0.0, 0.0, 0.0, 0.0)  # where the page was last shown (kept while the Preview shows none)
         self.style = Style(thickness=NEW_THICKNESS)    # the colour and thickness new shapes get
         self.tips: tuple[str, str] = NO_TIPS      # the tips (start, end) new lines get
         self._build_palette()
@@ -407,7 +411,9 @@ class DrawOverlay(QWidget):
         self._place_palette()
 
     def _place_palette(self) -> None:
-        x, y, _, _ = self.context.page_rect()
+        x, y, w, h = self.context.page_rect()
+        if not (w > 0 and h > 0) and self._rendering:      # stays put while the render is on its way
+            x, y = self._page_rect[:2]
         self.palette_box.move(int(x) + 8, max(0, int(y) - self.palette_box.height() - 4) if y > 40 else int(y) + 8)
         self.palette_box.raise_()
 
@@ -420,18 +426,24 @@ class DrawOverlay(QWidget):
         shape = self.selected_shape()
         return shape.style if shape is not None else self.style
 
+    def _menu(self) -> QMenu:
+        """A menu that shows its entries' tooltips (Qt hides them in menus unless told)."""
+        menu = QMenu(self)
+        menu.setToolTipsVisible(True)
+        return menu
+
     def color_menu(self) -> QMenu:
         """The colour menu, the current colour ticked."""
-        menu = QMenu(self)
+        menu = self._menu()
         current = self.current_style().color or DEFAULT_COLOR
         entries = color_choices(self.page) + [(name, "#" + rgb, f"Custom #{rgb}") for name, rgb in self.drawing.colors]
         for name, rgb, label in entries:
             action = menu.addAction(self.host.icon("circle", rgb), label, lambda name=name: self.set_color(name))
             action.setCheckable(True)
             action.setChecked(name == current)
-            action.setToolTip(name)
+            action.setToolTip(f"{name} ({rgb})")
         menu.addSeparator()
-        menu.addAction("Custom…", self._custom_color)
+        menu.addAction("Custom…", self._custom_color).setToolTip("Pick any colour")
         return menu
 
     def _color_menu(self) -> None:
@@ -457,7 +469,7 @@ class DrawOverlay(QWidget):
     def width_menu(self) -> QMenu:
         """The thickness menu: a line of each width with its width in pt, the current one ticked, and Other… for any
         width (written as line width=Npt)."""
-        menu = QMenu(self)
+        menu = self._menu()
         current = self.current_style().thickness or DEFAULT_THICKNESS
         choices = list(MENU_THICKNESSES)
         if current not in choices:
@@ -468,9 +480,9 @@ class DrawOverlay(QWidget):
                                     lambda thickness=thickness: self.set_thickness(thickness))
             action.setCheckable(True)
             action.setChecked(thickness == current)
-            action.setToolTip(thickness)
+            action.setToolTip(f"{pt:g} pt ({thickness})")
         menu.addSeparator()
-        menu.addAction("Other…", self._other_width)
+        menu.addAction("Other…", self._other_width).setToolTip("Any thickness, in points")
         return menu
 
     def _width_menu(self) -> None:
@@ -478,9 +490,10 @@ class DrawOverlay(QWidget):
 
     def fill_menu(self) -> QMenu:
         """The fill menu: No fill, the colours of the colour menu, Custom…, and the fill's transparency."""
-        menu = QMenu(self)
+        menu = self._menu()
         style = self.current_style()
         action = menu.addAction("No fill", lambda: self.set_fill(None))
+        action.setToolTip("Only the outline")
         action.setCheckable(True)
         action.setChecked(style.fill is None)
         entries = color_choices(self.page) + [(name, "#" + rgb, f"Custom #{rgb}") for name, rgb in self.drawing.colors]
@@ -488,8 +501,8 @@ class DrawOverlay(QWidget):
             action = menu.addAction(self.host.icon("circle", rgb), label, lambda name=name: self.set_fill(name))
             action.setCheckable(True)
             action.setChecked(name == style.fill)
-            action.setToolTip(name)
-        menu.addAction("Custom…", self._custom_fill)
+            action.setToolTip(f"Fill with {name} ({rgb})")
+        menu.addAction("Custom…", self._custom_fill).setToolTip("Fill with any colour")
         menu.addSeparator()
         menu.addSection("Transparency")
         current = round((1 - (style.fill_opacity if style.fill_opacity is not None else 1)) * 100)
@@ -499,7 +512,9 @@ class DrawOverlay(QWidget):
             action.setCheckable(True)
             action.setChecked(percent == current)
             action.setEnabled(style.fill is not None)
+            action.setToolTip("Opaque" if percent == 0 else f"The fill lets {percent} % of what is behind show through")
         action = menu.addAction("Other…", self._other_transparency)
+        action.setToolTip("Any transparency, in per cent")
         action.setEnabled(style.fill is not None)
         return menu
 
@@ -520,18 +535,20 @@ class DrawOverlay(QWidget):
 
     def round_menu(self) -> QMenu:
         """The corner menu: sharp, a few radii, Other… for any."""
-        menu = QMenu(self)
+        menu = self._menu()
         current = self.current_style().rounded
         choices = list(ROUNDINGS) + ([current] if current is not None and current not in ROUNDINGS else [])
         action = menu.addAction("Sharp corners", lambda: self.set_rounded(None))
+        action.setToolTip("Corners not rounded")
         action.setCheckable(True)
         action.setChecked(current is None)
         for radius in sorted(choices):
             action = menu.addAction(f"Rounded, {radius:g} mm", lambda radius=radius: self.set_rounded(radius))
             action.setCheckable(True)
             action.setChecked(radius == current)
+            action.setToolTip(f"Corners rounded with a radius of {radius:g} mm")
         menu.addSeparator()
-        menu.addAction("Other…", self._other_rounding)
+        menu.addAction("Other…", self._other_rounding).setToolTip("Any corner radius, in mm")
         return menu
 
     def _round_menu(self) -> None:
@@ -571,7 +588,7 @@ class DrawOverlay(QWidget):
         its shape (its name in the tooltip), the current ones pressed. `menu.choices`: {("start" | "end", tip): button}."""
         theme = self.host.theme()
         accent = getattr(theme, "selection", "#0078d7")
-        menu = QMenu(self)
+        menu = self._menu()
         panel = QWidget(menu)
         grid = QGridLayout(panel)
         grid.setContentsMargins(theme.space_xs * 2, theme.space_xs, theme.space_xs * 2, theme.space_xs)
@@ -604,10 +621,11 @@ class DrawOverlay(QWidget):
 
     def layer_menu(self) -> QMenu:
         """Moving the selected shape in the drawing order (later shapes are drawn on top)."""
-        menu = QMenu(self)
+        menu = self._menu()
         for where, label, key, shift in LAYERS:
             action = menu.addAction(label, lambda where=where: self.restack(where))
             action.setShortcut(("Shift+" if shift else "") + ("PgUp" if key == Qt.Key.Key_PageUp else "PgDown"))
+            action.setToolTip(LAYER_TIPS[where])
         return menu
 
     def _layer_menu(self) -> None:
@@ -707,7 +725,7 @@ class DrawOverlay(QWidget):
             x, y = pins.anchor_point(box_mm, anchor)
             pin = Pin(chosen["name"], anchor)
             if isinstance(shape, (Rect, Ellipse)):      # the sides the handle moved, on the word's anchor
-                moved = g.HANDLE_SIDES[handle]
+                moved = g.HANDLE_SIDES[g.landed_handle(original, handle, x, y)]     # turned over: the other sides
                 pinned = replace(shape, side_pins=tuple(pin if k in moved else old
                                                         for k, old in enumerate(shape.side_pins)))
             else:
@@ -731,6 +749,10 @@ class DrawOverlay(QWidget):
         if self.page is None:
             return None
         rect = self.context.page_rect()
+        if rect[2] > 0 and rect[3] > 0:
+            self._page_rect = rect
+        elif self._rendering:           # no page on show while the render is on its way: where it was
+            rect = self._page_rect
         return g.PageMap(rect, self.page.size_pt) if rect[2] > 0 and rect[3] > 0 else None
 
     def set_tool(self, tool: str) -> None:
@@ -741,9 +763,15 @@ class DrawOverlay(QWidget):
         self.update()
 
     def _page_changed(self, page) -> None:
-        # While a render after an edit is on its way the Preview may show no page for a moment: the selection waits
-        # for the same slide to come back, so a shape stays selected after a change of its tip, thickness or fill
-        # (user, 2026-12-06). Another slide drops it.
+        # While a render the overlay asked for is on its way the Preview may show no page for a moment: the overlay
+        # keeps the last page, its drawing and the selection, so several changes (fill, then thickness, ...) can be
+        # made in a row without waiting (user, 2026-12-06). Otherwise the selection waits for the same slide to come
+        # back; another slide drops it.
+        if page is None and self.page is not None and self._rendering:
+            self._sync_palette()
+            self.update()
+            return
+        self._rendering = False
         if page is None:
             if self.page is not None:
                 self._held = (self.page.slide, self.selected)
@@ -812,8 +840,10 @@ class DrawOverlay(QWidget):
         self.update()
         render = getattr(self.context, "render", None)      # SlideMage 1.2.2-beta.2: show the change on the page soon
         if render is not None:
+            self.page_map()             # notes where the page is, for while none is on show
             try:
                 render()
+                self._rendering = True
             except Exception as exc:
                 self.host.log(f"asking for a render failed: {exc!r}", "warning")
         return True
@@ -1022,7 +1052,7 @@ class DrawOverlay(QWidget):
 
     def context_menu(self) -> QMenu:
         """Right-click on the page: cut, copy, paste, delete and the drawing order of the selected shape."""
-        menu = QMenu(self)
+        menu = self._menu()
         selected = self.selected_shape() is not None and self.editable()
         for label, slot, keys, enabled in (
                 ("Cut", self.cut_selected, QKeySequence.StandardKey.Cut, selected),

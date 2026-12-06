@@ -97,7 +97,8 @@ def test_dragging_handles():
     rect = Rect(20, 30, 60, 50)
     assert g.drag_handle(rect, "se", 70, 55).box == (20, 30, 70, 55)
     assert g.drag_handle(rect, "n", 99, 25).box == (20, 25, 60, 50)       # an edge handle moves one side only
-    assert g.drag_handle(rect, "w", 80, 0).box == (59, 30, 60, 50)        # stops 1 mm before the other side
+    assert g.drag_handle(rect, "w", 60.5, 0).box == (59, 30, 60, 50)      # at least 1 mm wide
+    assert g.drag_handle(rect, "w", 80, 0).box == (60, 30, 80, 50)        # past the other side: turned over
     ellipse = g.drag_handle(Ellipse(95, 40, 15, 8), "e", 120, 0)
     assert (ellipse.cx, ellipse.cy, ellipse.rx, ellipse.ry) == (100, 40, 20, 8)     # the west side stays at 80
     assert g.drag_handle(Arrow(1, 2, 3, 4), "end", 9, 9) == Arrow(1, 2, 9, 9)

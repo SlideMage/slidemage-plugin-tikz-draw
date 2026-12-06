@@ -4,10 +4,12 @@
 the palette's menus."""
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 
 from tikz_draw import geometry as g
-from tikz_draw.model import Arrow, BlockArrow, Ellipse, Rect, Style, Unknown, block_arrow_from
+from tikz_draw.model import Arrow, BlockArrow, Ellipse, Pin, Rect, Style, Unknown, block_arrow_from
 from tikz_draw.tikz_read import read_line
 from tikz_draw.tikz_write import write_line
 
@@ -83,7 +85,7 @@ def test_fill_transparency_and_rounding_from_the_menus(overlay):
     labels = [a.text() for a in menu.actions() if a.text()]
     assert labels[0] == "No fill" and "Transparency" in labels and "50 %" in labels
     assert not next(a for a in menu.actions() if a.text() == "50 %").isEnabled()     # nothing to see through yet
-    next(a for a in menu.actions() if a.toolTip() == "c_secondary_blue").trigger()
+    next(a for a in menu.actions() if a.toolTip().startswith("Fill with c_secondary_blue ")).trigger()
     assert "\\draw[line width=1pt, fill=c_secondary_blue] (20,30) rectangle (60,50);" in host.text
     next(a for a in widget.fill_menu().actions() if a.text() == "50 %").trigger()
     assert "[line width=1pt, fill=c_secondary_blue, fill opacity=0.5]" in host.text
@@ -128,3 +130,17 @@ def test_a_block_arrow_is_drawn_resized_and_has_the_right_buttons(overlay):
         widget.set_tool(kind_tool)
         assert widget.fill_button.isVisibleTo(widget) is fill, kind_tool
         assert widget.round_button.isVisibleTo(widget) is rounded, kind_tool
+
+
+def test_a_box_handle_dragged_past_the_opposite_side_turns_the_box_over():
+    rect = Rect(10, 10, 30, 20)
+    assert g.drag_handle(rect, "se", 5, 4) == Rect(5, 4, 10, 10)                 # above and left of the nw corner
+    assert g.drag_handle(rect, "e", 4, 99) == Rect(4, 10, 10, 20)
+    assert g.drag_handle(rect, "n", 0, 25) == Rect(10, 20, 30, 25)
+    assert g.drag_handle(rect, "e", 10.5, 15) == Rect(10, 10, 11, 20)            # never thinner than 1 mm
+    assert g.drag_handle(Ellipse(20, 15, 10, 5), "w", 40, 0) == Ellipse(35, 15, 5, 5)
+    assert [g.landed_handle(rect, "se", *p) for p in ((5, 4), (40, 4), (5, 40), (40, 40))] == ["nw", "ne", "sw", "se"]
+    assert g.landed_handle(rect, "n", 0, 25) == "s" and g.landed_handle(rect, "w", 0, 0) == "w"
+    pin = Pin("tdw1", "west")
+    turned = g.drag_handle(replace(rect, side_pins=(pin, None, None, None)), "e", 4, 0)
+    assert turned.side_pins == (None, None, pin, None) and turned.box == (4, 10, 10, 20)   # the pinned side is now right

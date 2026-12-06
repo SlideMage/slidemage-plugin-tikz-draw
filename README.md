@@ -6,8 +6,8 @@ millimetres from the page's top-left corner, which you can edit by hand; the nex
 
 - **Draw** with the button above the preview: pick Rectangle (R), Ellipse (E), Line (L) or Block arrow (B) and
   drag (a block arrow from its tail to its point), or click for a default size. Positions snap to 0.5 mm; hold Shift for a square, a circle or a straight line, Alt to place freely.
-- **Change** a shape with Select (V): drag it to move it, drag a handle to resize it, nudge it 1 mm with the arrow keys
-  (5 mm with Shift), remove it with Delete.
+- **Change** a shape with Select (V): drag it to move it, drag a handle to resize it (past the opposite side
+  it turns the box over), nudge it 1 mm with the arrow keys (5 mm with Shift), remove it with Delete.
 - **Fill and corners:** a rectangle, an ellipse or a block arrow can be filled with any colour the outline can have,
   with a transparency (0 to 100 %); a rectangle's or block arrow's corners can be rounded (a radius in mm). Written as
   `fill=...`, `fill opacity=...`, `rounded corners=...mm`. The buttons show only for the shapes they apply to.
@@ -21,7 +21,8 @@ millimetres from the page's top-left corner, which you can edit by hand; the nex
 - **Style:** SlideMage's marker red, 1 pt and no fill for new shapes (shapes written before keep the picture's `thick`, 0.8 pt). Pick another colour (red, black, any of
   the deck's theme colours, or a custom colour) and another thickness (0, 0.5, 1, 1.5 or 2 pt, shown as lines of that width, or any number
   of points under Other…; 0 pt is TikZ's thinnest line) per shape; the menus tick the current choice, and new shapes take
-  the last style you picked. A shape stays selected after a change, for the next one.
+  the last style you picked. A shape stays selected after a change, for the next one: several changes can be made in
+  a row without waiting for the render each one asks for. Every menu entry has a tooltip.
   Theme colours show as the deck's theme sets them (with SlideMage 1.2.2 or later; before that, SlideMage's defaults).
 - **Arrow tips:** a new line has none; the tip button (shown for lines only) gives each end its own: Stealth, TikZ's
   own `->`, Latex, Triangle, Kite, a filled circle, a bar across the line, or none, drawn large in the menu so their shapes can be told apart. New lines take
