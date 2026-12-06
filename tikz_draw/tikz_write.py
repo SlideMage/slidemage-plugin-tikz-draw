@@ -194,6 +194,29 @@ def connector(arrow: Arrow) -> str:
     return f"to[bend {side}={fmt(abs(arrow.bend))}{loose}]"
 
 
+LABEL_PLACES = {"left": ["auto"], "right": ["auto", "swap"], "on": ["fill=c_canvas"]}
+
+
+def font_option(item: Item) -> str | None:
+    """The font option of a shape's text: "font=\\small\\linespread{1.5}\\selectfont"; None for the slide's own."""
+    font = (f"\\{item.text_size}" if item.text_size is not None else "") \
+        + (f"\\linespread{{{fmt(item.text_spread)}}}\\selectfont" if item.text_spread is not None else "")
+    return f"font={font}" if font else None
+
+
+def label_node(arrow: Arrow) -> str:
+    """A line's label, written between its connector and its end: " node[midway, auto, align=center] {Text}" (the
+    other side adds "swap"; on the line, "fill=c_canvas" in place of "auto"); "" without a label."""
+    if not arrow.text:
+        return ""
+    opts = ["midway", *LABEL_PLACES[arrow.label], "align=center"]
+    if arrow.text_color is not None:
+        opts.append(f"text={arrow.text_color}")
+    if (font := font_option(arrow)) is not None:
+        opts.append(font)
+    return f" node[{', '.join(opts)}] {{{arrow.text}}}"
+
+
 def draw_command(item: Item) -> str:
     """The shape's \\draw command, without a reveal wrapper."""
     opts = options(item)
@@ -218,7 +241,7 @@ def draw_command(item: Item) -> str:
     elif isinstance(item, Arrow):
         first = item.pin1.ref() if item.pin1 else f"({fmt(item.x1)},{fmt(item.y1)})"
         second = item.pin2.ref() if item.pin2 else f"({fmt(item.x2)},{fmt(item.y2)})"
-        path = f"{first}{a} {connector(item)} {second}{b}"
+        path = f"{first}{a} {connector(item)}{label_node(item)} {second}{b}"
     elif isinstance(item, BlockArrow) and (item.pin1 or item.pin2):
         first = item.pin1.ref() if item.pin1 else f"({fmt(item.x1)},{fmt(item.y1)})"
         second = item.pin2.ref() if item.pin2 else f"({fmt(item.x2)},{fmt(item.y2)})"
