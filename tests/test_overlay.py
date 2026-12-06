@@ -191,7 +191,7 @@ def checked(menu):
     return [action.text() for action in menu.actions() if action.isChecked()]
 
 
-def test_the_colour_menu_offers_the_deck_colours_and_ticks_the_current_one(qapp):
+def test_the_color_menu_offers_the_deck_colors_and_ticks_the_current_one(qapp):
     deck = {"c_text": "#111111", "c_canvas": "#ffffff", "c_primary_highlight": "#ffd500", "c_secondary_green": "#00aa00"}
     host = Host(SLIDE)
     widget = DrawOverlay(host, Context(page(colors=deck)))

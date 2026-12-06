@@ -112,7 +112,7 @@ def test_hand_edits_survive_a_change_elsewhere_in_the_block():
     assert write_block(block, drawing) == text
 
 
-def test_a_custom_colour_is_defined_once_and_dropped_when_unused():
+def test_a_custom_color_is_defined_once_and_dropped_when_unused():
     drawing, name = with_custom_color(Drawing((Rect(0, 0, 1, 1),)), "3366cc")
     assert name == "tdraw-3366CC" and with_custom_color(drawing, "3366CC")[0] == drawing
     assert "\\definecolor" not in new_block(drawing)                  # no shape uses it yet

@@ -11,7 +11,7 @@
         \\deckrevealfinal[2]{\\draw[-{Stealth}, black] (60,40) -- (80,40);}
     \\end{tikzpicture}}
 
-A shape read from the block and not changed since is written back as it was (its `line`); a custom colour no shape
+A shape read from the block and not changed since is written back as it was (its `line`); a custom color no shape
 or kept line uses any more is dropped.
 """
 from __future__ import annotations
@@ -157,7 +157,7 @@ def wrap_width(item: Item) -> float:
 
 
 def text_tail(item: Item, first: str, second: str) -> str:
-    """The node with the shape's text, centred between its points `first` and `second` (as the path writes them):
+    """The node with the shape's text, centered between its points `first` and `second` (as the path writes them):
     " ($(20,30)!0.5!(60,50)$) node[align=center, text width=36mm] {Text}"; "" without text. A see-through fill
     would make the text see-through too: it keeps text opacity=1. A pinned shape's text width is TikZ's to work out
     from its points: a rectangle's are put in \\p1 and \\p2 first (" let \\p1 = ..., \\p2 = ... in ($(\\p1)!..."),
@@ -258,7 +258,7 @@ def _uses(text: str, name: str) -> bool:
 
 
 def body_lines(drawing: Drawing) -> list[str]:
-    """The body: the custom colours still in use, then one line per item."""
+    """The body: the custom colors still in use, then one line per item."""
     lines = [write_line(item) for item in drawing.items]
     used = [(name, rgb) for name, rgb in drawing.colors if any(_uses(line, name) for line in lines)]
     return [f"\\definecolor{{{name}}}{{HTML}}{{{rgb}}}" for name, rgb in used] + lines
@@ -276,14 +276,14 @@ def new_block(drawing: Drawing, indent: str = "\t") -> str:
 
 
 def custom_color(rgb: str) -> str:
-    """The name of the custom colour RRGGBB ("3366CC" -> "tdraw-3366CC")."""
+    """The name of the custom color RRGGBB ("3366CC" -> "tdraw-3366CC")."""
     if not re.fullmatch(r"[0-9A-Fa-f]{6}", rgb):
-        raise ValueError(f"not an RRGGBB colour: {rgb!r}")
+        raise ValueError(f"not an RRGGBB color: {rgb!r}")
     return CUSTOM_PREFIX + rgb.upper()
 
 
 def with_custom_color(drawing: Drawing, rgb: str) -> tuple[Drawing, str]:
-    """The drawing defining the custom colour RRGGBB (unchanged if it does), and its name."""
+    """The drawing defining the custom color RRGGBB (unchanged if it does), and its name."""
     name = custom_color(rgb)
     if any(existing == name for existing, _ in drawing.colors):
         return drawing, name

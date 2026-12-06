@@ -130,7 +130,7 @@ def test_the_tip_menu_sets_each_end_of_the_selected_line(drawn):
     widget.tip_menu().choices[("start", "Kite")].click()
     assert "\\draw[{Kite}-{Latex}] (60,40) -- (90,40);" in host.text
     assert context.renders == 2                  # each change asks for a render
-    assert widget.tips == ("Kite", "Latex")      # like colour and thickness: the next lines get the last choice
+    assert widget.tips == ("Kite", "Latex")      # like color and thickness: the next lines get the last choice
     widget.selected = None
     widget.set_tip(start="none")
     assert widget.tips == ("none", "Latex") and context.renders == 2

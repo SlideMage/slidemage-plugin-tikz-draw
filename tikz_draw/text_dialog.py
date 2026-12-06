@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 Stefan Palan
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The dialog for a shape's text: the text (Ctrl+B bold, Ctrl+I italic), its colour, size and line spacing, and
+"""The dialog for a shape's text: the text (Ctrl+B bold, Ctrl+I italic), its color, size and line spacing, and
 whether it wraps at the shape's width."""
 from __future__ import annotations
 
@@ -14,8 +14,8 @@ CUSTOM = "__custom__"
 
 
 class TextDialog(QDialog):
-    """`colors`: the colour menu's (name, "#rrggbb", label); `icon(rgb)`: a swatch. After exec, values() is (text as
-    typed, colour: None for the outline's, a name, or ("custom", "RRGGBB"), size: None or a TEXT_SIZES name, wrap,
+    """`colors`: the color menu's (name, "#rrggbb", label); `icon(rgb)`: a swatch. After exec, values() is (text as
+    typed, color: None for the outline's, a name, or ("custom", "RRGGBB"), size: None or a TEXT_SIZES name, wrap,
     spread: None or a line spacing factor)."""
 
     def __init__(self, parent, text: str, colors: list, icon, color: str | None, size: str | None, wrap: bool,
@@ -37,12 +37,12 @@ class TextDialog(QDialog):
             self.color.addItem(icon(rgb), label, name)
             self.color.setItemData(self.color.count() - 1, name, Qt.ItemDataRole.ToolTipRole)
         if color is not None and self.color.findData(color) < 0:
-            self.color.addItem(color, color)          # a colour written by hand: kept
+            self.color.addItem(color, color)          # a color written by hand: kept
         self.color.addItem("Custom…", CUSTOM)
         self.color.setCurrentIndex(max(0, self.color.findData(color)))
         self._last = self.color.currentIndex()
         self.color.activated.connect(self._color_picked)
-        form.addRow("Colour", self.color)
+        form.addRow("Color", self.color)
         self.size = QComboBox()
         self.size.addItem("The slide's size", None)
         for name, label, _ in TEXT_SIZES:
@@ -93,7 +93,7 @@ class TextDialog(QDialog):
         if self.color.itemData(index) != CUSTOM:
             self._last = index
             return
-        picked = QColorDialog.getColor(parent=self, title="Text colour")
+        picked = QColorDialog.getColor(parent=self, title="Text color")
         if not picked.isValid():
             self.color.setCurrentIndex(self._last)
             return

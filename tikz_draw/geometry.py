@@ -1,10 +1,10 @@
 # SPDX-FileCopyrightText: 2026 Stefan Palan
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Points between the overlay's pixels, PDF points and the drawing's millimetres; snapping, hit tests and handles.
+"""Points between the overlay's pixels, PDF points and the drawing's millimeters; snapping, hit tests and handles.
 Pure Python, no Qt.
 
 The page maps linearly: the overlay knows where the page lies in its pixels (PreviewToolContext.page_rect) and its
-size in PDF points (PreviewPage.size_pt); the drawing counts millimetres from the page's top-left corner, y down.
+size in PDF points (PreviewPage.size_pt); the drawing counts millimeters from the page's top-left corner, y down.
 """
 from __future__ import annotations
 
@@ -112,7 +112,7 @@ def hit(shape: Shape, x: float, y: float, tolerance: float) -> str | None:
         dx, dy = x - shape.cx, y - shape.cy
         if dx == 0 and dy == 0:
             return "inside" if min(rx, ry) > tolerance else "edge"
-        # Where the ray from the centre through the point meets the outline: its distance from the point is the
+        # Where the ray from the center through the point meets the outline: its distance from the point is the
         # radial distance, close to the true one for the ellipses people draw.
         scale = 1 / math.sqrt((dx / rx) ** 2 + (dy / ry) ** 2)
         outline = math.hypot(dx, dy) * scale

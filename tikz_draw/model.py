@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """A drawing as data: its shapes and the lines it keeps as they are. Pure Python, no Qt.
 
-Coordinates are millimetres from the page's top-left corner, y downwards, as the TikZ block writes them
+Coordinates are millimeters from the page's top-left corner, y downwards, as the TikZ block writes them
 (x=1mm, y=-1mm, shift to the page's north-west corner). A shape's style is only what differs from the picture's
 default (c_custom_red, thick, no fill); options the editor does not set are kept verbatim in `extra`.
 """
@@ -76,7 +76,7 @@ class Style:
     color: str | None = None
     thickness: str | None = None
     extra: tuple[str, ...] = ()     # other options as written ("dashed", "rounded corners"), kept in order
-    fill: str | None = None         # the fill colour (fill=...), None: not filled
+    fill: str | None = None         # the fill color (fill=...), None: not filled
     fill_opacity: float | None = None   # 0 to 1 (fill opacity=...), None: opaque
     rounded: float | None = None    # the corners' radius in mm (rounded corners=...), None: sharp
     dash: str | None = None         # one of DASHES ("dashed", "densely dotted", ...), None: solid
@@ -185,7 +185,7 @@ LINE_SPREADS = ((0.8, "Tight (0.8)"), (0.9, "Close (0.9)"), (1.2, "Loose (1.2)")
 
 
 def text_key(shape) -> tuple:
-    """What a shape's text adds to its equality: the text and, while there is text, its colour, size, wrapping and
+    """What a shape's text adds to its equality: the text and, while there is text, its color, size, wrapping and
     line spacing."""
     if not shape.text:
         return (None,)
@@ -207,7 +207,7 @@ class Rect:
     line: str | None = field(default=None, compare=False)    # as read; written back while it still reads as this
     side_pins: tuple = NO_SIDE_PINS
     text: str | None = None       # the text in the middle of the shape, as LaTeX (lines joined by \\\\ in TeX)
-    text_color: str | None = None  # the text's colour (text=...), None: the outline's
+    text_color: str | None = None  # the text's color (text=...), None: the outline's
     text_size: str | None = None   # one of TEXT_SIZES (font=\\small), None: the slide's size
     text_wrap: bool = True         # wrap at the shape's width (text width=...), else only at line breaks
     text_spread: float | None = None  # line spacing (\linespread{1.5}), None: the font's own
@@ -249,7 +249,7 @@ class Ellipse:
     line: str | None = field(default=None, compare=False)    # as read; written back while it still reads as this
     side_pins: tuple = NO_SIDE_PINS
     text: str | None = None       # the text in the middle of the shape, as LaTeX (lines joined by \\\\ in TeX)
-    text_color: str | None = None  # the text's colour (text=...), None: the outline's
+    text_color: str | None = None  # the text's color (text=...), None: the outline's
     text_size: str | None = None   # one of TEXT_SIZES (font=\\small), None: the slide's size
     text_wrap: bool = True         # wrap at the shape's width (text width=...), else only at line breaks
     text_spread: float | None = None  # line spacing (\linespread{1.5}), None: the font's own
@@ -314,7 +314,7 @@ class Spot:
     """A line's or block arrow's end pinned to a point of another shape: the shape named `name` ("tds1") writes its
     two points as the coordinates (tds1-a) and (tds1-b) (a box's first and second corner, a line's start and end),
     and the point takes its x from `x` and its y from `y`: "a", "b", or "m" halfway between them. A box has nine
-    such points (corners, middles of the sides, centre), a line or block arrow three (its ends and its middle)."""
+    such points (corners, middles of the sides, center), a line or block arrow three (its ends and its middle)."""
 
     name: str
     x: str
@@ -475,7 +475,7 @@ class BlockArrow:
     pin1: "Pin | Spot | None" = None     # the tail pinned to a node or to a point of another shape
     pin2: "Pin | Spot | None" = None     # the point pinned to a node or to a point of another shape
     text: str | None = None       # the text in the middle of the shape, as LaTeX (lines joined by \\\\ in TeX)
-    text_color: str | None = None  # the text's colour (text=...), None: the outline's
+    text_color: str | None = None  # the text's color (text=...), None: the outline's
     text_size: str | None = None   # one of TEXT_SIZES (font=\\small), None: the slide's size
     text_wrap: bool = True         # wrap at the shape's width (text width=...), else only at line breaks
     text_spread: float | None = None  # line spacing (\linespread{1.5}), None: the font's own
@@ -558,7 +558,7 @@ def is_shape(item: Item) -> bool:
 
 @dataclass(frozen=True)
 class Drawing:
-    """The block's items in order, and the custom colours it defines (name -> RRGGBB)."""
+    """The block's items in order, and the custom colors it defines (name -> RRGGBB)."""
 
     items: tuple[Item, ...] = ()
     colors: tuple[tuple[str, str], ...] = ()

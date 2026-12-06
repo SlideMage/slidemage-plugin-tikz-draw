@@ -2,7 +2,7 @@
 
 Draw on the slide preview in [SlideMage](https://slidemage.org/): rectangles, ellipses, lines, arrows and block arrows, placed with the
 mouse, moved and resized with handles. The plugin writes the drawing into the slide as one block of plain TikZ, in
-millimetres from the page's top-left corner, which you can edit by hand; the next time you draw, your edits are kept.
+millimeters from the page's top-left corner, which you can edit by hand; the next time you draw, your edits are kept.
 
 - **Draw** with the button above the preview: pick Rectangle (R), Ellipse (E), Line (L) or Block arrow (B) and
   drag (a block arrow from its tail to its point), or click for a default size. Positions snap to 0.5 mm; hold Shift for a square, a circle or a straight line, Alt to place freely.
@@ -16,31 +16,31 @@ millimetres from the page's top-left corner, which you can edit by hand; the nex
   `\textbf{...}`). It is written as a node in the shape's middle, `($(20,30)!0.5!(60,50)$) node[align=center,
   text width=36mm] {...}`, wrapping at the shape's width less 2 mm a side (for a shape with a pinned side or end TikZ works the width out:
   `text width={max(5mm,abs(\x2-\x1)-4mm)}`, a rectangle's corners first put in `\p1` and `\p2` by a `let`). A see-through fill leaves the text opaque.
-  The text dialog also sets the text's colour (the outline's by default, any colour of the colour menu, or a custom
+  The text dialog also sets the text's color (the outline's by default, any color of the color menu, or a custom
   one), size (LaTeX's \tiny to \Huge) and line spacing (0.8 to double), and whether it wraps at the shape's width (on by default; off, it breaks
   only at your line breaks, which suits an ellipse). Ctrl+B and Ctrl+I put the selection in \textbf{} or
   \textit{}. Written as `text=...` and `font=\small\linespread{1.5}\selectfont` in the node's options.
 - **Right-click menu:** besides cut, copy, paste, delete and the drawing order, it offers everything the shape can
-  carry: line colour, thickness, line style, arrow tips (lines), fill and transparency and corner rounding (where they
-  apply), Text…, and with text its colour, size, line spacing and wrapping.
+  carry: line color, thickness, line style, arrow tips (lines), fill and transparency and corner rounding (where they
+  apply), Text…, and with text its color, size, line spacing and wrapping.
 - **Line styles:** solid, or TikZ's dashed, densely dashed, loosely dashed, dotted, densely dotted or loosely dotted,
   for any shape's outline or line, from the line style button; new shapes take the last one picked.
-- **Fill and corners:** a rectangle, an ellipse or a block arrow can be filled with any colour the outline can have,
+- **Fill and corners:** a rectangle, an ellipse or a block arrow can be filled with any color the outline can have,
   with a transparency (0 to 100 %); a rectangle's or block arrow's corners can be rounded (a radius in mm). Written as
   `fill=...`, `fill opacity=...`, `rounded corners=...mm`. The buttons show only for the shapes they apply to.
 - **Block arrows:** a broad arrow that can be filled, drawn as one closed TikZ path of its seven corners. Besides its
   tail and point, drag the head's corner to change the head's length and width, and the handle on the shaft's side
   to change the shaft's width.
 - **Copy, cut and paste** the selected shape with Ctrl+C, Ctrl+X and Ctrl+V or the right-click menu. The clipboard gets
-  the shape's TikZ line (with the colour definition of a custom colour), so it also pastes into the Source view, and
+  the shape's TikZ line (with the color definition of a custom color), so it also pastes into the Source view, and
   TikZ lines copied from there paste as shapes. Pasted on the same slide, a copy lands 5 mm right of and below the
   original and keeps its reveal steps; on another slide it lands in the same place and shows on every step.
-- **Style:** SlideMage's marker red, 1 pt and no fill for new shapes (shapes written before keep the picture's `thick`, 0.8 pt). Pick another colour (red, black, any of
-  the deck's theme colours, or a custom colour) and another thickness (0, 0.5, 1, 1.5 or 2 pt, shown as lines of that width, or any number
+- **Style:** SlideMage's marker red, 1 pt and no fill for new shapes (shapes written before keep the picture's `thick`, 0.8 pt). Pick another color (red, black, any of
+  the deck's theme colors, or a custom color) and another thickness (0, 0.5, 1, 1.5 or 2 pt, shown as lines of that width, or any number
   of points under Other…; 0 pt is TikZ's thinnest line) per shape; the menus tick the current choice, and new shapes take
   the last style you picked. A shape stays selected after a change, for the next one: several changes can be made in
   a row without waiting for the render each one asks for. Every menu entry has a tooltip.
-  Theme colours show as the deck's theme sets them (with SlideMage 1.2.2 or later; before that, SlideMage's defaults).
+  Theme colors show as the deck's theme sets them (with SlideMage 1.2.2 or later; before that, SlideMage's defaults).
 - **Arrow tips:** a new line has none; the tip button (shown for lines only) gives each end its own: Stealth, TikZ's
   own `->`, Latex, Triangle, Kite, a filled circle, a bar across the line, or none, drawn large in the menu so their shapes can be told apart. New lines take
   the last tips you picked. Tips grow with the line's thickness as TikZ draws them, and the preview's outline of a
@@ -63,11 +63,11 @@ millimetres from the page's top-left corner, which you can edit by hand; the nex
   the pointer says pinning has to wait.
   Needs SlideMage 1.2.2-beta.2 or later (the page's words).
 - **Ends pinned to other shapes:** while you drag a line's or block arrow's end, the points of the other shapes show
-  as small rings: a rectangle's or ellipse's corners, side middles and centre, a line's or block arrow's ends and
+  as small rings: a rectangle's or ellipse's corners, side middles and center, a line's or block arrow's ends and
   middle. Drop the end within 2.5 mm of one and it is pinned there (the ring fills): when that shape moves or is
   resized, the end follows. The shape gets a name (`tds1`) and writes its two points as coordinates,
   `(20,30) coordinate (tds1-a) rectangle (60,50) coordinate (tds1-b)`; the end refers to them, `(tds1-a |- tds1-b)`
-  for the bottom left corner, `($(tds1-a)!0.5!(tds1-b)$)` for the centre. TikZ knows a coordinate only once its shape
+  for the bottom left corner, `($(tds1-a)!0.5!(tds1-b)$)` for the center. TikZ knows a coordinate only once its shape
   is drawn, so a pinned shape is kept after the shapes it is pinned to in the drawing order, and on no reveal step
   they are not drawn on. Deleting a shape frees the ends pinned to it where they were; a shape cannot be pinned to one
   that is (through others) pinned to it. Pinning to words takes second place: a shape's point near the end wins. The
@@ -88,7 +88,7 @@ The preview shows a new shape at once, as an outline, until the slide has been t
 1.2.2-beta.2 or later the plugin has the slide typeset again after every change, even when rendering after each save is off.
 A pinned slide version, or a page that is not the slide's own, cannot be drawn on; the toolbar says why.
 
-Needs SlideMage 1.2 or later; the deck's colours, every step button and use without a restart after install need 1.2.2,
+Needs SlideMage 1.2 or later; the deck's colors, every step button and use without a restart after install need 1.2.2,
 the new render after each change and pinning to words 1.2.2-beta.2.
 
 ## Development
@@ -116,9 +116,9 @@ A line pinned to a word ends at a node instead of a coordinate: the word is wrap
 `\SMTikzword{tdw1}{costs}` in the slide's text, which typesets it as the node `tdw1` (`remember picture`, so the
 block can point at it; the final position needs a second LaTeX run, which latexmk does).
 
-The block takes no room on the slide. Coordinates are millimetres from the top-left corner, y pointing down. A line
+The block takes no room on the slide. Coordinates are millimeters from the top-left corner, y pointing down. A line
 the plugin does not understand is kept as it is, and a line you edited is rewritten only when you change that shape.
-A custom colour gets a `\definecolor{tdraw-RRGGBB}{HTML}{RRGGBB}` line, kept while a shape uses it. If the opening
+A custom color gets a `\definecolor{tdraw-RRGGBB}{HTML}{RRGGBB}` line, kept while a shape uses it. If the opening
 of the block is changed beyond recognition, the plugin leaves the slide alone and says so.
 
 ### Layout
@@ -151,13 +151,13 @@ PYTHONPATH=<SlideMage>/src:. QT_QPA_PLATFORM=offscreen python -m pytest -q
 - `test_smoke.py`, `test_in_slidemage.py`: SlideMage's own loader, a real Preview pane and the real host; a drag
   lands in the slide file.
 - `test_compile.py`: the block through real LuaLaTeX, by SlideMage's own preview render (skipped without latexmk
-  and lualatex): every shape lands at its millimetres, a reveal step shows from that step only, the slide's text
+  and lualatex): every shape lands at its millimeters, a reveal step shows from that step only, the slide's text
   does not move, every arrow tip is as long as `tips.py` says, and a line pinned to a word follows it when words
   are added before it.
 
 ### Building and releasing
 
-`python build.py --check` checks the plugin against the catalogue's conventions; the **Check** workflow runs it on
+`python build.py --check` checks the plugin against the catalog's conventions; the **Check** workflow runs it on
 every push. `python build.py` builds `dist/tikz-draw-<version>.smplugin` and its `.sha256`; install that file in
 SlideMage with Settings → Extensions → *Install from file…*, or point `SLIDEMAGE_PLUGIN_PATH` at this folder to run it from source.
 

@@ -79,7 +79,7 @@ def test_cut_removes_and_paste_on_another_slide_drops_the_reveal(two_steps):
     elsewhere.close()
 
 
-def test_the_custom_colour_comes_along_and_text_without_shapes_pastes_nothing(qapp):
+def test_the_custom_color_comes_along_and_text_without_shapes_pastes_nothing(qapp):
     shapes, colors = read_clipboard("\\definecolor{tdraw-3366CC}{HTML}{3366cc}\n% note\n"
                                     "\\draw[tdraw-3366CC] (0,0) rectangle (5,5);\n\\node at (1,1) {A};")
     assert shapes == [Rect(0, 0, 5, 5, Style(BLUE))] and colors == [(BLUE, "3366CC")]

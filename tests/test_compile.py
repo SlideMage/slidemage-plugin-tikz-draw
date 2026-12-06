@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Stefan Palan
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The block through real LuaLaTeX, rendered by SlideMage's own preview in a copy of its example project: every shape
-lands where its millimetres say, in its colour and line width, a later reveal step shows only from that step, and the
+lands where its millimeters say, in its color and line width, a later reveal step shows only from that step, and the
 block takes no room on the slide (its text sits where it sat without it).
 
 Needs latexmk and lualatex; slow (two renders). Run against a SlideMage checkout:
@@ -45,7 +45,7 @@ def render(tmp_path_factory):
                                          log=log.append, all_steps=True)
         assert pdf is not None, "\n".join(log[-30:])
         with pymupdf.open(pdf) as doc:
-            if spans:               # the text's runs, with their colour and size
+            if spans:               # the text's runs, with their color and size
                 return [[s for b in page.get_text("dict")["blocks"] for line in b.get("lines", ())
                          for s in line["spans"]] for page in doc]
             return [(page.get_drawings(), page.get_text("words")) for page in doc]
@@ -57,7 +57,7 @@ def near(color, expected):
     return all(abs(a - b) < 0.01 for a, b in zip(color, expected))
 
 
-def test_the_shapes_land_where_their_millimetres_say_and_the_slide_text_does_not_move(render):
+def test_the_shapes_land_where_their_millimeters_say_and_the_slide_text_does_not_move(render):
     drawing = Drawing((Rect(20, 30, 60, 50),
                        Ellipse(95, 40, 15, 8, Style(thickness="very thick")),
                        Arrow(60, 40, 80, 40, Style(color="black"), Reveal(2), end="to"),
@@ -98,7 +98,7 @@ def test_steps_with_gaps_and_a_shape_hidden_on_the_last_step(render):
     text = with_drawing(SLIDE, drawing)
     assert "\\deckrevealfinal[1,3]{" in text and "\\deckonly<2>[instructor]{" in text
 
-    def colours(drawings):
+    def colors(drawings):
         found = set()
         for d in drawings:
             color = d.get("color")
@@ -109,14 +109,14 @@ def test_steps_with_gaps_and_a_shape_hidden_on_the_last_step(render):
         return found
 
     pages = render(text)
-    assert [colours(drawings) for drawings, _ in pages] == [{"red"}, {"blue"}, {"red"}]
+    assert [colors(drawings) for drawings, _ in pages] == [{"red"}, {"blue"}, {"red"}]
     for version in ("during-course", "after-course"):
         final = render(text, version)
-        assert [colours(drawings) for drawings, _ in final] == [{"red"}], version
+        assert [colors(drawings) for drawings, _ in final] == [{"red"}], version
 
 
 def test_every_tip_compiles_and_the_overlay_draws_it_where_tikz_does(tmp_path_factory):
-    """One 5 pt arrow per tip, red, on its own row, rendered and rasterised (20 px per mm): the tip's front lands on
+    """One 5 pt arrow per tip, red, on its own row, rendered and rasterized (20 px per mm): the tip's front lands on
     the arrow's end, it reaches back as far as tips.tip_length says, and with tips at both ends the start is the
     same, so the overlay's ghost of an arrow has the size of the arrow the render will show."""
     from tikz_draw.model import TIPS
@@ -165,7 +165,7 @@ def test_every_tip_compiles_and_the_overlay_draws_it_where_tikz_does(tmp_path_fa
 
 def test_fills_rounded_corners_and_a_block_arrow_compile_where_they_should(render):
     """A see-through blue rectangle with rounded corners and a red block arrow: both are filled in the PDF, in their
-    colour and opacity, within their millimetres."""
+    color and opacity, within their millimeters."""
     from tikz_draw.model import BlockArrow
     drawing = Drawing((Rect(20, 30, 60, 50, Style(color="black", fill="tdraw-3366CC", fill_opacity=0.5, rounded=3)),
                        BlockArrow(80, 40, 120, 40, style=Style(fill="c_custom_red"))),
@@ -321,8 +321,8 @@ def test_dashes_and_text_in_shapes_compile_where_they_should(render):
 
 
 
-def test_text_colour_and_size_compile(render):
-    """A shape's text in its own colour and a LaTeX size: the PDF's text has that colour and is larger than the
+def test_text_color_and_size_compile(render):
+    """A shape's text in its own color and a LaTeX size: the PDF's text has that color and is larger than the
     slide's size."""
     drawing = Drawing((Rect(20, 30, 60, 50, text="Bigger", text_color="black", text_size="LARGE", text_wrap=False),
                        Rect(70, 30, 110, 50, text="Plain")))

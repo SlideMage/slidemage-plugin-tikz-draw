@@ -14,7 +14,7 @@ from dataclasses import replace
 
 from .model import Arrow, BlockArrow, Drawing, Ellipse, Rect, Reveal, Spot
 
-BOX_CODES = tuple((x, y) for y in ("a", "m", "b") for x in ("a", "m", "b"))      # corners, middles, centre
+BOX_CODES = tuple((x, y) for y in ("a", "m", "b") for x in ("a", "m", "b"))      # corners, middles, center
 LINE_CODES = (("a", "a"), ("m", "m"), ("b", "b"))                                 # ends and middle
 ENDS = (Arrow, BlockArrow)                                                         # what can be pinned to a spot
 

@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 Stefan Palan
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Fills (a colour and its transparency), rounded corners and the block arrow: written, read, hit, dragged, set from
+"""Fills (a color and its transparency), rounded corners and the block arrow: written, read, hit, dragged, set from
 the palette's menus."""
 from __future__ import annotations
 

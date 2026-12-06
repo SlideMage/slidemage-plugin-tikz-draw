@@ -255,7 +255,7 @@ def _text(path: str) -> tuple[str, str, str | None, str]:
 
 
 def _text_options(options: str) -> dict:
-    """The text's colour, size, wrapping and line spacing from its node's options (the writer checks the rest)."""
+    """The text's color, size, wrapping and line spacing from its node's options (the writer checks the rest)."""
     found = {"text_color": None, "text_size": None, "text_wrap": False, "text_spread": None}
     for opt in split_options(options):
         if opt.startswith("text width"):
