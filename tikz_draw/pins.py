@@ -160,7 +160,7 @@ def boxes(text: str | None, words) -> dict[str, tuple[float, float, float, float
 
 
 def anchor_point(box: tuple[float, float, float, float], anchor: str | None) -> tuple[float, float]:
-    """Where `anchor` of a node with this box is (same units, y down); the centre for None."""
+    """Where `anchor` of a node with this box is (same units, y down); the center for None."""
     x0, y0, x1, y1 = box
     x = x0 if "west" in (anchor or "") else x1 if "east" in (anchor or "") else (x0 + x1) / 2
     y = y0 if "north" in (anchor or "") else y1 if "south" in (anchor or "") else (y0 + y1) / 2

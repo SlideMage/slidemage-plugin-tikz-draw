@@ -133,7 +133,7 @@ def test_text_in_a_shape_from_the_button_or_a_double_click(drawn, monkeypatch):
     assert widget.selected == 0
     QTest.mouseDClick(widget, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, px(30, 10))
     assert [a[0] for a in asked] == ["", "Costs 50 %\nand more"]  # the double-click shows the text as typed
-    assert asked[1][1:] == (None, None, True, None)     # the outline's colour, the slide's size, wrapped, normal spacing
+    assert asked[1][1:] == (None, None, True, None)     # the outline's color, the slide's size, wrapped, normal spacing
     widget.grab()                                                   # the text paints until the render shows it
     drag(widget, px(50, 30), px(70, 40))                            # resized: the text wraps at the new width
     assert "text width=56mm" in host.text
@@ -141,7 +141,7 @@ def test_text_in_a_shape_from_the_button_or_a_double_click(drawn, monkeypatch):
     assert widget.set_text("") and "node[" not in host.text         # empty: no text
 
 
-def test_the_text_dialog_sets_colour_size_and_wrapping_and_ctrl_b_ctrl_i_format(drawn, monkeypatch):
+def test_the_text_dialog_sets_color_size_and_wrapping_and_ctrl_b_ctrl_i_format(drawn, monkeypatch):
     widget, host = drawn
     widget.selected = 0
 
@@ -165,10 +165,10 @@ def test_the_text_dialog_sets_colour_size_and_wrapping_and_ctrl_b_ctrl_i_format(
     assert ("node[align=center, text=black, font=\\small\\linespread{1.5}\\selectfont] {\\textbf{Plain} \\textit{it}};"
             in host.text)
     assert widget.selected == 0
-    widget.grab()                                   # coloured, sized, unwrapped text paints
+    widget.grab()                                   # colored, sized, unwrapped text paints
 
 
-def test_a_custom_text_colour_from_the_dialog(drawn, monkeypatch):
+def test_a_custom_text_color_from_the_dialog(drawn, monkeypatch):
     widget, host = drawn
     widget.selected = 0
     monkeypatch.setattr(QtWidgets.QColorDialog, "getColor", lambda *a, **k: QColor("#3366cc"))
@@ -191,19 +191,19 @@ def test_the_context_menu_offers_what_the_shape_can_carry(drawn):
         return [a.menu().title() if a.menu() else a.text() for a in menu.actions() if not a.isSeparator()]
     widget.selected = 1                             # the line
     labels = titles(widget.context_menu())
-    assert {"Line colour", "Thickness", "Line style", "Arrow tips"} <= set(labels)
+    assert {"Line color", "Thickness", "Line style", "Arrow tips"} <= set(labels)
     assert not {"Fill and transparency", "Corner rounding", "Text…"} & set(labels)
     widget.selected = 0                             # the rectangle, no text yet
     labels = titles(widget.context_menu())
-    assert {"Line colour", "Thickness", "Line style", "Fill and transparency", "Corner rounding", "Text…"} <= set(labels)
-    assert "Arrow tips" not in labels and "Text colour" not in labels
+    assert {"Line color", "Thickness", "Line style", "Fill and transparency", "Corner rounding", "Text…"} <= set(labels)
+    assert "Arrow tips" not in labels and "Text color" not in labels
     menu = widget.context_menu()
     style = next(a.menu() for a in menu.actions() if a.menu() and a.menu().title() == "Line style")
     next(a for a in style.actions() if a.text() == "Dashed").trigger()
     assert "\\draw[dashed] (10,10) rectangle (50,30);" in host.text and widget.selected == 0
     widget.set_text("Hi")
     menu = widget.context_menu()
-    assert {"Text colour", "Text size", "Line spacing", "Wrap text at the shape's width"} <= set(titles(menu))
+    assert {"Text color", "Text size", "Line spacing", "Wrap text at the shape's width"} <= set(titles(menu))
     spacing = next(a.menu() for a in menu.actions() if a.menu() and a.menu().title() == "Line spacing")
     assert [a.text() for a in spacing.actions() if a.isChecked()] == ["Normal"]
     next(a for a in spacing.actions() if a.text().startswith("Double")).trigger()
@@ -212,9 +212,9 @@ def test_the_context_menu_offers_what_the_shape_can_carry(drawn):
     next(a for a in spacing.actions() if a.text() == "Normal").trigger()
     sizes = next(a.menu() for a in menu.actions() if a.menu() and a.menu().title() == "Text size")
     next(a for a in sizes.actions() if a.text() == "Large").trigger()
-    colours = next(a.menu() for a in widget.context_menu().actions() if a.menu() and a.menu().title() == "Text colour")
-    assert [a.text() for a in colours.actions() if a.isChecked()] == ["Like the outline"]
-    next(a for a in colours.actions() if a.toolTip().startswith("black ")).trigger()
+    colors = next(a.menu() for a in widget.context_menu().actions() if a.menu() and a.menu().title() == "Text color")
+    assert [a.text() for a in colors.actions() if a.isChecked()] == ["Like the outline"]
+    next(a for a in colors.actions() if a.toolTip().startswith("black ")).trigger()
     next(a for a in widget.context_menu().actions() if a.text() == "Wrap text at the shape's width").trigger()
     assert "node[align=center, text=black, font=\\large] {Hi};" in host.text
 

@@ -1,0 +1,4 @@
+# The checker lists the British spellings it looks for.
+tools/check_american_english.py
+# Legal text, left as written.
+LICENSE*

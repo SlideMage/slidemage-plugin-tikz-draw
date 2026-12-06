@@ -99,7 +99,7 @@ def test_a_line_end_dragged_near_a_shapes_point_is_pinned_to_it_and_follows_it(d
     assert "\\draw ($(tds1-a |- tds1-b)!0.5!(tds1-b)$) -- (90,60);" in host.text
     assert widget.selected == 1
     widget.selected = 1
-    drag(widget, px(90, 60), px(119, 31))           # the end onto the ellipse's centre (120, 30)
+    drag(widget, px(90, 60), px(119, 31))           # the end onto the ellipse's center (120, 30)
     line = drawing_of(host.text).items[2]
     assert line.pins == (Spot("tds1", "m", "b"), Spot("tds2", "m", "m"))
     widget.selected = 0

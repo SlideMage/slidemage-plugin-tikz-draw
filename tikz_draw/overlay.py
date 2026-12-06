@@ -5,13 +5,13 @@ into changes of the slide's TikZ block, one Source-view undo step per finished g
 
 What it paints: a shape the rendered page already shows as it is (the same shape in the drawing of the text the page
 was rendered from) is left to the image; every other shape, a new one or one moved since, is a ghost, an outline in
-its own colour with its arrow tips as TikZ draws them (tips.py), until the next render shows it. After each change it
+its own color with its arrow tips as TikZ draws them (tips.py), until the next render shows it. After each change it
 asks SlideMage to render the slide again (PreviewToolContext.render, SlideMage 1.2.2-beta.2; older versions render when the
 user has rendering after each save on). Shapes hidden on the reveal step the page shows are faint. The selected
 shape gets its handles.
 
 Ctrl+C, Ctrl+X and Ctrl+V copy, cut and paste the selected shape as its TikZ line (with the \\definecolor of a custom
-colour), so it can also be pasted into the Source view or another slide.
+color), so it can also be pasted into the Source view or another slide.
 
 An arrow's end dragged onto a word of the slide is pinned to it (pins.py): the word under the pointer is outlined while
 dragging, and dropping there wraps it in \\SMTikzword and writes the end as the node at the anchor nearest the drop
@@ -41,9 +41,9 @@ from .source_block import BlockError, drawing_of, with_drawing
 from .tikz_read import DEFINECOLOR_RE, read_line
 from .tikz_write import CUSTOM_PREFIX, tex_to_text, text_to_tex, wrap_width, write_line, with_custom_color
 
-# The colour menu: the marker red and black first, then the deck's theme colours by their LaTeX names. The deck's own
+# The color menu: the marker red and black first, then the deck's theme colors by their LaTeX names. The deck's own
 # values come from the page (PreviewPage.colors, SlideMage 1.2.2); these are SlideMage_setup.tex's, for SlideMage 1.2.1
-# and for a page whose colours are not known.
+# and for a page whose colors are not known.
 FIRST = (("c_custom_red", "Red"), ("black", "Black"))
 DEFAULT_COLORS = {
     "c_text": "#1e1e1e", "c_primary_dark": "#1e1e1e", "c_primary_highlight": "#0066cc", "c_primary_gray": "#6f6f6f",
@@ -53,7 +53,7 @@ DEFAULT_COLORS = {
     "c_tertiary_red": "#f8a4a4", "c_tertiary_orange": "#ffdba6", "c_tertiary_yellow": "#ffe066",
     "c_tertiary_gray": "#e4e4e4", "c_custom_gray": "#2d2d2d", "c_custom_red": "#cc0000", "c_custom_green": "#1a8a1a",
     "c_custom_brown": "#996600", "black": "#000000", "white": "#ffffff"}
-# Role colours that are a background or follow the light/dark mode of a surface: not for lines on the slide.
+# Role colors that are a background or follow the light/dark mode of a surface: not for lines on the slide.
 NOT_OFFERED = {"c_canvas", "c_card", "c_primary_white", "c_text_on_accent"}
 TOOLS = (("select", "near_me", "Select (V)", Qt.Key.Key_V), ("rect", "crop_square", "Rectangle (R)", Qt.Key.Key_R),
          ("ellipse", "radio_button_unchecked", "Ellipse (E)", Qt.Key.Key_E),
@@ -96,13 +96,13 @@ def page_colors(page) -> dict[str, str]:
 
 
 def color_label(name: str) -> str:
-    """A menu label for a LaTeX colour name: "c_primary_highlight" -> "Primary highlight"."""
+    """A menu label for a LaTeX color name: "c_primary_highlight" -> "Primary highlight"."""
     return (name[2:] if name.startswith("c_") else name).replace("_", " ").capitalize()
 
 
 def color_choices(page) -> list[tuple[str, str, str]]:
-    """The colour menu: (name, "#rrggbb", label), the marker red and black first, then the page's colours in the
-    order SlideMage lists them (role colours, then the palette), backgrounds left out."""
+    """The color menu: (name, "#rrggbb", label), the marker red and black first, then the page's colors in the
+    order SlideMage lists them (role colors, then the palette), backgrounds left out."""
     colors = page_colors(page)
     first = [(name, colors[name], label) for name, label in FIRST]
     order = list(getattr(page, "colors", None) or {}) or list(DEFAULT_COLORS)
@@ -112,7 +112,7 @@ def color_choices(page) -> list[tuple[str, str, str]]:
 
 
 def paint_color(name: str | None, drawing: Drawing, fallback: str, page=None) -> QColor:
-    """The colour to paint a shape of colour `name` (None: the default) in: the deck's value of a theme colour."""
+    """The color to paint a shape of color `name` (None: the default) in: the deck's value of a theme color."""
     name = name or DEFAULT_COLOR
     rgb = page_colors(page).get(name) or dict(drawing.colors).get(name)
     if rgb:
@@ -159,7 +159,7 @@ def default_shape(kind: type, x: float, y: float, style: Style, tips: tuple[str,
 
 
 def clipboard_text(shape, drawing: Drawing) -> str:
-    """A shape as the clipboard gets it: the \\definecolor of its custom colour, then its line as the block writes it."""
+    """A shape as the clipboard gets it: the \\definecolor of its custom color, then its line as the block writes it."""
     line = write_line(shape)
     colors = [f"\\definecolor{{{name}}}{{HTML}}{{{rgb}}}" for name, rgb in drawing.colors
               if name == shape.style.color]
@@ -167,7 +167,7 @@ def clipboard_text(shape, drawing: Drawing) -> str:
 
 
 def read_clipboard(text: str) -> tuple[list, list[tuple[str, str]]]:
-    """The shapes and custom colours (name, RRGGBB) in clipboard text; the other lines are left out."""
+    """The shapes and custom colors (name, RRGGBB) in clipboard text; the other lines are left out."""
     shapes, colors = [], []
     for line in text.splitlines():
         line = line.strip()
@@ -183,7 +183,7 @@ def read_clipboard(text: str) -> tuple[list, list[tuple[str, str]]]:
 
 def pasted(drawing: Drawing, shapes: list, colors: list[tuple[str, str]], keep_reveal: bool) -> Drawing:
     """`drawing` with `shapes` added on top, moved right and down while a copy lies in the same place, and the custom
-    colours they use defined. `keep_reveal`: keep their reveal steps (pasted on the slide they were copied from)."""
+    colors they use defined. `keep_reveal`: keep their reveal steps (pasted on the slide they were copied from)."""
     for name, rgb in colors:
         if any(shape.style.color == name for shape in shapes) and name not in dict(drawing.colors):
             if name.startswith(CUSTOM_PREFIX) and name[len(CUSTOM_PREFIX):] == rgb:
@@ -229,7 +229,7 @@ def rounded_path(points: list[QPointF], radius: float) -> QPainterPath:
 
 
 def step_button_style(theme, shown: bool, on_show: bool) -> str:
-    """A step button's look: filled in the selection colour on a step the shape shows on, an empty dashed box with
+    """A step button's look: filled in the selection color on a step the shape shows on, an empty dashed box with
     struck-through faint text on a step it is hidden on; the step the page shows has a thicker border."""
     accent = getattr(theme, "selection", "#0078d7")
     border = 2 if on_show else 1
@@ -264,7 +264,7 @@ def paint_arrow(painter: QPainter, start: QPointF, end: QPointF, scale: float, w
                 end_tip: str, color: QColor, dash: list[float] | None = None) -> None:
     """A line as TikZ draws it: `width_pt` points wide (at least 1 px), flat ends, stopping under its tips, and the
     tips (start_tip at `start`, end_tip at `end`) at their TikZ size. `scale`: pixels per point. Line and tips are
-    one outline, filled once, so a see-through colour is even where they meet."""
+    one outline, filled once, so a see-through color is even where they meet."""
     dx, dy = end.x() - start.x(), end.y() - start.y()
     length = math.hypot(dx, dy)
     shapes = (tip_shape(start_tip, width_pt), tip_shape(end_tip, width_pt))
@@ -326,7 +326,7 @@ class DrawOverlay(QWidget):
         self._held: tuple | None = None         # (slide, selected) while the Preview shows no page between renders
         self._rendering = False                 # a render the overlay asked for is on its way
         self._page_rect = (0.0, 0.0, 0.0, 0.0)  # where the page was last shown (kept while the Preview shows none)
-        self.style = Style(thickness=NEW_THICKNESS)    # the colour and thickness new shapes get
+        self.style = Style(thickness=NEW_THICKNESS)    # the color and thickness new shapes get
         self.tips: tuple[str, str] = NO_TIPS      # the tips (start, end) new lines get
         self._build_palette()
         self._stop = context.on_page_changed(self._page_changed)
@@ -351,7 +351,7 @@ class DrawOverlay(QWidget):
             button.clicked.connect(lambda _=False, key=key: self.set_tool(key))
             row.addWidget(button)
             self.tool_buttons[key] = button
-        self.color_button = self.host.IconButton("palette", "Line colour")
+        self.color_button = self.host.IconButton("palette", "Line color")
         self.color_button.clicked.connect(self._color_menu)
         self.width_button = self.host.IconButton("line_weight", "Thickness")
         self.width_button.clicked.connect(self._width_menu)
@@ -450,7 +450,7 @@ class DrawOverlay(QWidget):
         return menu
 
     def color_menu(self) -> QMenu:
-        """The colour menu, the current colour ticked."""
+        """The color menu, the current color ticked."""
         menu = self._menu()
         current = self.current_style().color or DEFAULT_COLOR
         entries = color_choices(self.page) + [(name, "#" + rgb, f"Custom #{rgb}") for name, rgb in self.drawing.colors]
@@ -460,19 +460,19 @@ class DrawOverlay(QWidget):
             action.setChecked(name == current)
             action.setToolTip(f"{name} ({rgb})")
         menu.addSeparator()
-        menu.addAction("Custom…", self._custom_color).setToolTip("Pick any colour")
+        menu.addAction("Custom…", self._custom_color).setToolTip("Pick any color")
         return menu
 
     def _color_menu(self) -> None:
         self.color_menu().exec(self.color_button.mapToGlobal(self.color_button.rect().bottomLeft()))
 
     def _custom_color(self) -> None:
-        color = QColorDialog.getColor(parent=self, title="Shape colour")
+        color = QColorDialog.getColor(parent=self, title="Shape color")
         if color.isValid():
             self.set_color(color.name()[1:].upper(), custom=True)
 
     def _line_icon(self, pt: float) -> QIcon:
-        """A short line `pt` points thick (2 px per pt, at least 1 px), in the text colour."""
+        """A short line `pt` points thick (2 px per pt, at least 1 px), in the text color."""
         pixmap = QPixmap(48, 16)
         pixmap.fill(Qt.GlobalColor.transparent)
         painter = QPainter(pixmap)
@@ -506,7 +506,7 @@ class DrawOverlay(QWidget):
         self.width_menu().exec(self.width_button.mapToGlobal(self.width_button.rect().bottomLeft()))
 
     def fill_menu(self) -> QMenu:
-        """The fill menu: No fill, the colours of the colour menu, Custom…, and the fill's transparency."""
+        """The fill menu: No fill, the colors of the color menu, Custom…, and the fill's transparency."""
         menu = self._menu()
         style = self.current_style()
         action = menu.addAction("No fill", lambda: self.set_fill(None))
@@ -519,7 +519,7 @@ class DrawOverlay(QWidget):
             action.setCheckable(True)
             action.setChecked(name == style.fill)
             action.setToolTip(f"Fill with {name} ({rgb})")
-        menu.addAction("Custom…", self._custom_fill).setToolTip("Fill with any colour")
+        menu.addAction("Custom…", self._custom_fill).setToolTip("Fill with any color")
         menu.addSeparator()
         menu.addSection("Transparency")
         current = round((1 - (style.fill_opacity if style.fill_opacity is not None else 1)) * 100)
@@ -539,7 +539,7 @@ class DrawOverlay(QWidget):
         self.fill_menu().exec(self.fill_button.mapToGlobal(self.fill_button.rect().bottomLeft()))
 
     def _custom_fill(self) -> None:
-        color = QColorDialog.getColor(parent=self, title="Fill colour")
+        color = QColorDialog.getColor(parent=self, title="Fill color")
         if color.isValid():
             self.set_fill(color.name()[1:].upper(), custom=True)
 
@@ -569,7 +569,7 @@ class DrawOverlay(QWidget):
         return menu
 
     def _dash_icon(self, dash: str | None) -> QIcon:
-        """A short line in the pattern `dash`, in the text colour."""
+        """A short line in the pattern `dash`, in the text color."""
         pixmap = QPixmap(48, 16)
         pixmap.fill(Qt.GlobalColor.transparent)
         painter = QPainter(pixmap)
@@ -613,7 +613,7 @@ class DrawOverlay(QWidget):
 
     def _tip_icon(self, tip: str, at_start: bool) -> QIcon:
         """The tip `tip` as TikZ draws it on a short stub of line, large enough to tell the tips apart, pointing left
-        for a start tip and right for an end tip, in the text colour."""
+        for a start tip and right for an end tip, in the text color."""
         size = TIP_ICON_PX
         icon = QIcon()
         for ratio in (1, 2):
@@ -1000,7 +1000,7 @@ class DrawOverlay(QWidget):
             self._sync_palette()
 
     def set_fill(self, name: str | None, custom: bool = False) -> None:
-        """Fill the selected rectangle, ellipse or block arrow (and new ones) with colour `name` (a custom RRGGBB with
+        """Fill the selected rectangle, ellipse or block arrow (and new ones) with color `name` (a custom RRGGBB with
         `custom`); None: no fill."""
         if not custom:
             changes = {"fill": name} if name is not None else {"fill": None, "fill_opacity": None}
@@ -1248,7 +1248,7 @@ class DrawOverlay(QWidget):
         shape = self.selected_shape() if selected else None
         if shape is not None:       # what this shape can carry, as the palette sets it
             menu.addSeparator()
-            entries = [("Line colour", self.color_menu), ("Thickness", self.width_menu), ("Line style", self.dash_menu)]
+            entries = [("Line color", self.color_menu), ("Thickness", self.width_menu), ("Line style", self.dash_menu)]
             if isinstance(shape, Arrow):
                 entries.append(("Arrow tips", self.tip_menu))
             if isinstance(shape, FILLED):
@@ -1261,9 +1261,9 @@ class DrawOverlay(QWidget):
                 menu.addMenu(sub)
             if isinstance(shape, TEXTED):
                 menu.addSeparator()
-                menu.addAction("Text…", self.edit_text).setToolTip("The text, its colour, size, wrapping and spacing")
+                menu.addAction("Text…", self.edit_text).setToolTip("The text, its color, size, wrapping and spacing")
                 if shape.text:
-                    for label, build in (("Text colour", self.text_color_menu), ("Text size", self.text_size_menu),
+                    for label, build in (("Text color", self.text_color_menu), ("Text size", self.text_size_menu),
                                          ("Line spacing", self.text_spread_menu)):
                         sub = build()
                         sub.setTitle(label)
@@ -1275,29 +1275,29 @@ class DrawOverlay(QWidget):
         return menu
 
     def _color_entries(self) -> list:
-        """The colour menu's (name, "#rrggbb", label), the drawing's custom colours last."""
+        """The color menu's (name, "#rrggbb", label), the drawing's custom colors last."""
         return color_choices(self.page) + [(name, "#" + rgb, f"Custom #{rgb}") for name, rgb in self.drawing.colors]
 
     def text_color_menu(self) -> QMenu:
-        """The selected shape's text colour: like the outline, the colour menu's colours, Custom…."""
+        """The selected shape's text color: like the outline, the color menu's colors, Custom…."""
         menu = self._menu()
         shape = self.selected_shape()
         current = shape.text_color if isinstance(shape, TEXTED) else None
         action = menu.addAction("Like the outline", lambda: self.set_text_style(color=None))
         action.setCheckable(True)
         action.setChecked(current is None)
-        action.setToolTip("The text takes the shape's outline colour")
+        action.setToolTip("The text takes the shape's outline color")
         for name, rgb, label in self._color_entries():
             action = menu.addAction(self.host.icon("circle", rgb), label,
                                     lambda name=name: self.set_text_style(color=name))
             action.setCheckable(True)
             action.setChecked(name == current)
             action.setToolTip(f"{name} ({rgb})")
-        menu.addAction("Custom…", self._custom_text_color).setToolTip("Pick any colour for the text")
+        menu.addAction("Custom…", self._custom_text_color).setToolTip("Pick any color for the text")
         return menu
 
     def _custom_text_color(self) -> None:
-        color = QColorDialog.getColor(parent=self, title="Text colour")
+        color = QColorDialog.getColor(parent=self, title="Text color")
         if color.isValid():
             self.set_text_style(color=color.name()[1:].upper(), custom=True)
 

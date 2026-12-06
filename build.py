@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 Stefan Palan
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Check the plugin against the catalogue's conventions, then build dist/<id>-<version>.smplugin and its .sha256.
+"""Check the plugin against the catalog's conventions, then build dist/<id>-<version>.smplugin and its .sha256.
 
     python build.py              check, then build
     python build.py --check      check only
@@ -24,7 +24,7 @@ FIXED_TIME = (1980, 1, 1, 0, 0, 0)  # same bytes for the same files, so a rebuil
 
 ID_RE = re.compile(r"^[a-z][a-z0-9-]{1,31}$")
 # Taken: "submit" by the website's /plugins/submit/, the rest by SlideMage's own files next to installed plugins.
-RESERVED_IDS = {"submit", "settings", "secrets", "pending", "staging", "old", "state", "catalogue",
+RESERVED_IDS = {"submit", "settings", "secrets", "pending", "staging", "old", "state", "catalogue", "catalog",  # american-english: allow (the old id stays reserved)
                 "last-update-check", "offer-seen", "migrations-seen"}
 VERSION_RE = re.compile(r"^\d+\.\d+\.\d+$")
 RANGE_RE = re.compile(r"^(>=|<=|==|<|>)\s*\d+(\.\d+){0,2}(\s*,\s*(>=|<=|==|<|>)\s*\d+(\.\d+){0,2})*$")

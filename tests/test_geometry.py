@@ -17,7 +17,7 @@ def close(a, b, tol=1e-9):
     return all(abs(x - y) <= tol for x, y in zip(a, b, strict=True))
 
 
-def test_points_and_millimetres_both_ways():
+def test_points_and_millimeters_both_ways():
     assert g.pt_to_mm(72) == pytest.approx(25.4)
     assert g.mm_to_pt(25.4) == pytest.approx(72)
     assert g.pt_to_mm(453.543307) == pytest.approx(160, abs=1e-5)     # SlideMage's page, 160 x 90 mm
@@ -25,7 +25,7 @@ def test_points_and_millimetres_both_ways():
         assert g.pt_to_mm(g.mm_to_pt(mm)) == pytest.approx(mm)
 
 
-def test_the_page_map_goes_from_pixels_to_millimetres_and_back():
+def test_the_page_map_goes_from_pixels_to_millimeters_and_back():
     page = g.PageMap((40, 30, 800, 450), PAGE_PT)
     assert close(page.size_mm, (160, 90), 1e-9)
     assert page.px_per_mm == pytest.approx(5)
@@ -40,7 +40,7 @@ def test_the_page_map_goes_from_pixels_to_millimetres_and_back():
 
 @pytest.mark.parametrize("value, snapped", [(0, 0.0), (0.2, 0.0), (0.25, 0.5), (0.74, 0.5), (0.75, 1.0),
                                             (12.26, 12.5), (-0.25, -0.5), (-0.2, 0.0), (159.9, 160.0)])
-def test_snapping_to_half_millimetres(value, snapped):
+def test_snapping_to_half_millimeters(value, snapped):
     result = g.snap(value)
     assert result == snapped and math.copysign(1, result) == math.copysign(1, snapped)
 
