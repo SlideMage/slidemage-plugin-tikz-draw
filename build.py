@@ -5,6 +5,8 @@
     python build.py              check, then build
     python build.py --check      check only
     python build.py --tag v1.2.0 also check that the tag matches the version (the release workflow does this)
+    python build.py --scaffold-manual 3x
+                                 write a first manual slide in the id block 3x and print the plugin.toml lines
 
 The package is the folder named after the id, with hyphens as underscores: id "my-plugin", package my_plugin/.
 """
@@ -35,6 +37,43 @@ NEEDS_PACKAGE_RE = re.compile(r"^[a-z0-9][a-z0-9.+_-]{0,79}$")
 NEEDS_PROGRAM_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$")
 NEEDS_NAME_KEYS = ("package", "miktex", "texlive", "debian", "fedora")
 NEEDS_MAX = 64
+# The plugin's manual slides (SlideMage 1.3 and later; SlideMage's docs/PLUGIN_GUIDE.md, "Manual slides"): the same
+# rules as SlideMage's manual_slides.py, which its installer applies, written out here because the release workflow
+# runs without SlideMage. Older SlideMage ignores them and installs the plugin without its slides.
+MANUAL = "manual"
+ID_ALPHABET = "abcdefghijkmnpqrstuvwxyz23456789"
+BLOCK_RE = re.compile(r"^[3-9][a-df-z]$")
+SLIDE_NAME_RE = re.compile(r"^([0-9a-z]{3})-[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$")
+SNIPPET_RE = re.compile(r"^([0-9a-z]{3})-[0-9]+\.tex$")
+MEDIA_SUFFIXES = {".pdf", ".png", ".jpg", ".jpeg", ".svg"}
+GENERATED_RE = re.compile(r"^(frames-[a-z0-9_]+\.pdf|colors-[a-z0-9_]+\.tex|sample\.pdf|failed\.tex)$")
+CURRENT = "-current.tex"
+SLIDE_HEAD = "%% Included in decks: slidemage-manual\n%%\n\\setSlideVersion{1-0-0}\n"
+SLIDE_BODY = r"""\begin{{standardframe}}{{{name}}}
+	\small
+	% Replace the bracketed text. Keep to one slide per topic; add slides with the next ids of the block.
+	[One sentence: what the plugin does for the user.]\par\medskip
+	\begin{{columns}}[T,onlytextwidth]
+		\begin{{column}}{{0.48\linewidth}}
+			\textbf{{What it adds}}
+			\begin{{itemize}}
+				\item [A command, a panel, a menu entry: where it is]
+				\item [What it does with the user's slides]
+			\end{{itemize}}
+		\end{{column}}
+		\begin{{column}}{{0.48\linewidth}}
+			\textbf{{Setting it up}}
+			\begin{{itemize}}
+				\item [Its settings (\emph{{Settings}} $\rightarrow$ \emph{{...}}), an account or a program it needs]
+			\end{{itemize}}
+			\textbf{{Using it}}
+			\begin{{itemize}}
+				\item [The usual steps, in order]
+			\end{{itemize}}
+		\end{{column}}
+	\end{{columns}}
+\end{{standardframe}}
+"""
 
 
 def package_dir(meta):
@@ -47,6 +86,87 @@ def files(meta):
     for path in sorted(package_dir(meta).rglob("*")):
         if path.is_file() and "__pycache__" not in path.parts:
             yield path
+    for path in sorted((ROOT / MANUAL).rglob("*")):
+        if path.is_file():
+            yield path
+
+
+def check_manual(meta):
+    """manual_block / manual_slides and the manual/ folder, as SlideMage's installer checks them; a release needs
+    them."""
+    block, slides = meta.get("manual_block"), meta.get("manual_slides")
+    if block is None and slides is None:
+        return ["plugin.toml: a release needs manual slides: manual_block, manual_slides and manual/slides/ "
+                "(python build.py --scaffold-manual <block> writes a first one)"]
+    if block is None or slides is None:
+        return ["plugin.toml: manual_block and manual_slides go together"]
+    if not isinstance(block, str) or not BLOCK_RE.match(block):
+        return ["plugin.toml: manual_block is a digit 3-9 and a letter other than e, such as \"3b\""]
+    if not isinstance(slides, list) or not slides or not all(isinstance(s, str) for s in slides):
+        return ["plugin.toml: manual_slides must be a list of slide names"]
+    problems, ids = [], set()
+    for name in slides:
+        match = SLIDE_NAME_RE.match(name)
+        if not match or name.endswith(".tex"):
+            problems.append(f"plugin.toml: manual_slides: {name!r} is not a slide name (<id>-<LANG>-<Title>)")
+            continue
+        slide_id = match.group(1)
+        if not slide_id.startswith(block) or slide_id[2] not in ID_ALPHABET:
+            problems.append(f"plugin.toml: manual_slides: {name!r} is not in the id block {block!r}")
+        if slide_id in ids:
+            problems.append(f"plugin.toml: manual_slides: the id {slide_id} is listed twice")
+        ids.add(slide_id)
+    root = ROOT / MANUAL
+    present = set()
+    for path in sorted(root.rglob("*")) if root.is_dir() else []:
+        if path.is_dir():
+            continue
+        rel = path.relative_to(ROOT).as_posix()
+        parts = path.relative_to(root).parts
+        if parts[0] not in ("slides", "snippets", "media"):
+            problems.append(f"{rel}: {MANUAL}/ holds only slides/, snippets/ and media/")
+        elif parts[0] == "slides":
+            if len(parts) != 2 or not path.name.endswith(CURRENT) or path.name.split("-", 1)[0] not in ids:
+                problems.append(f"{rel}: a manual slide is {MANUAL}/slides/<id>-<LANG>-<Title>{CURRENT} with a "
+                                "listed id")
+            present.add(path.name)
+        elif parts[0] == "snippets":
+            match = SNIPPET_RE.match(path.name)
+            if len(parts) != 2 or not match or match.group(1) not in ids:
+                problems.append(f"{rel}: a code panel is {MANUAL}/snippets/<id>-<n>.tex with a listed id")
+        elif not (path.suffix.lower() in MEDIA_SUFFIXES or (len(parts) == 2 and path.name == "alt-text.json")):
+            problems.append(f"{rel}: {MANUAL}/media/ holds pictures and alt-text.json")
+        elif len(parts) == 2 and GENERATED_RE.match(path.name):
+            problems.append(f"{rel}: SlideMage writes this name itself; give the picture another name")
+    for name in slides:
+        if f"{name}{CURRENT}" not in present:
+            problems.append(f"plugin.toml: manual_slides names {name}, but {MANUAL}/slides/{name}{CURRENT} is missing")
+    return problems
+
+
+def tex_text(text):
+    """`text` safe to typeset: TeX's special characters escaped, control characters dropped."""
+    special = {"\\": r"\textbackslash{}", "{": r"\{", "}": r"\}", "$": r"\$", "&": r"\&", "#": r"\#", "%": r"\%",
+               "_": r"\_", "^": r"\^{}", "~": r"\~{}"}
+    return "".join(special.get(c, c) for c in text if c.isprintable())
+
+
+def scaffold_manual(meta, block):
+    """Write a first manual slide, <block>a-EN-<Name>, into manual/slides/ (never over an existing one); return the
+    file written (None if one with that id is there) and the plugin.toml lines that list it."""
+    if not BLOCK_RE.match(block):
+        raise ValueError(f"--scaffold-manual: {block!r} is not an id block (a digit 3-9 and a letter other than e)")
+    name = str(meta.get("name") or meta.get("id") or "Plugin")
+    slug = "-".join(w[:1].upper() + w[1:] for w in re.findall(r"[A-Za-z0-9]+", name)) or "Plugin"
+    stem = f"{block}{ID_ALPHABET[0]}-EN-{slug}"
+    slides = ROOT / MANUAL / "slides"
+    path = slides / f"{stem}{CURRENT}"
+    written = None
+    if not any(slides.glob(f"{block}{ID_ALPHABET[0]}-*")):
+        slides.mkdir(parents=True, exist_ok=True)
+        path.write_text(SLIDE_HEAD + SLIDE_BODY.format(name=tex_text(name)), encoding="utf-8", newline="\n")
+        written = path
+    return written, f'manual_block = "{block}"\nmanual_slides = ["{stem}"]\n'
 
 
 def check_manifest(meta):
@@ -137,7 +257,7 @@ def check_imports(path, package):
 
 
 def check(meta, tag=None):
-    problems = check_manifest(meta)
+    problems = check_manifest(meta) + check_manual(meta)
     if tag is not None and tag != f"v{meta.get('version')}":
         problems.append(f"the tag {tag} doesn't match version {meta.get('version')!r} in plugin.toml")
     package = package_dir(meta)
@@ -166,8 +286,8 @@ def check(meta, tag=None):
     return problems
 
 
-def build(meta):
-    dist = ROOT / "dist"
+def build(meta, dist=None):
+    dist = ROOT / "dist" if dist is None else Path(dist)
     dist.mkdir(exist_ok=True)
     asset = dist / f"{meta['id']}-{meta['version']}.smplugin"
     with zipfile.ZipFile(asset, "w", zipfile.ZIP_DEFLATED) as archive:
@@ -178,18 +298,32 @@ def build(meta):
     digest = hashlib.sha256(asset.read_bytes()).hexdigest()
     (dist / f"{asset.name}.sha256").write_text(f"{digest}  {asset.name}\n", encoding="utf-8", newline="\n")
     print(f"{asset.name}  {digest}")
+    return asset
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--check", action="store_true", help="check only, build nothing")
     parser.add_argument("--tag", help="the release tag, which must be v<version>")
+    parser.add_argument("--scaffold-manual", metavar="BLOCK",
+                        help="write a first manual slide in this id block and print the plugin.toml lines")
     args = parser.parse_args(argv)
     try:
         meta = tomllib.loads((ROOT / "plugin.toml").read_text(encoding="utf-8"))
     except (OSError, tomllib.TOMLDecodeError) as exc:
         print(f"error: plugin.toml: {exc}", file=sys.stderr)
         return 1
+    if args.scaffold_manual:
+        try:
+            written, lines = scaffold_manual(meta, args.scaffold_manual)
+        except ValueError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
+        print(f"wrote {written.relative_to(ROOT).as_posix()}" if written
+              else "a slide with that id is there already; nothing written")
+        print("Put these lines into plugin.toml, above any [table], in place of the old manual_ lines:\n")
+        print(lines, end="")
+        return 0
     problems = check(meta, args.tag)
     if problems:
         print("\n".join(f"error: {problem}" for problem in problems), file=sys.stderr)
