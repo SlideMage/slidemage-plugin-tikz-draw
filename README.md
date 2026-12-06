@@ -32,7 +32,9 @@ millimetres from the page's top-left corner, which you can edit by hand; the nex
   text reflows. A pinned end has a dot. Drag it off the word, or move the whole line, and it is free again; a word
   nothing points at any more is unwrapped. A line with no reveal steps pinned to a word that appears on a later step
   (`\deckreveal[2]{...}`, `\visible<2->{...}`, `\item<2->`) appears from that step too. Lines you write by hand to
-  any `\SMTikzword` or `\SMTikzmark` node are shown as pinned. Hold Shift to place an end without pinning it.
+  any `\SMTikzword` or `\SMTikzmark` node are shown as pinned. An end dropped within 3 mm of a word (just
+  below or beside it) is pinned to the nearest one. Hold Ctrl (or Shift) while dragging to place an end without
+  pinning it; the pin button, shown while a line is selected, or the P key turns pinning off and on.
   Needs SlideMage 1.2.2-beta.2 or later (the page's words).
 - **Drawing order:** later shapes lie on top of earlier ones. Move the selected shape with the order button: Bring
   forward (PgUp) or Send backward (PgDn) one step at a time, Bring to front (Shift+PgUp) or Send to back

@@ -179,3 +179,77 @@ def test_without_page_words_an_end_is_dragged_as_before(overlay):
     widget.commit(lambda d: d.adding(Arrow(10, 60, 50, 60)), lambda d: 0)
     drag(widget, px(50, 60), px(73, 24.5))
     assert "SMTikzword" not in host.text and "(10,60) -- (73,24.5)" in host.text
+
+
+def test_clicking_a_pinned_line_or_its_end_keeps_its_pins(qapp):
+    """The user's case: pin the end to one word, click the line to select it, pin the start to another word; both
+    stay pinned, and a click on a pinned end's handle does not free it either."""
+    text = with_drawing(TEXT, drawing_of(TEXT).adding(Arrow(10, 60, 50, 60)))
+    words = [word(text, "revenue", 20), word(text, "costs", 70)]
+    widget, host = pinned_overlay(qapp, text, words)
+    try:
+        widget.selected = 0
+        drag(widget, px(50, 60), px(73, 24.5))          # the end onto "costs"
+        assert "(10,60) -- (tdw1.south)" in host.text
+        widget.selected = None
+        drag(widget, px(42.5, 42.5), px(42.5, 42.5))    # a click on the line (now up to "costs") selects it
+        assert widget.selected == 0 and "(10,60) -- (tdw1.south)" in host.text
+        drag(widget, px(75, 25), px(75.4, 25.2))        # a click (with a wobble) on the pinned end
+        assert "(10,60) -- (tdw1.south)" in host.text
+        drag(widget, px(10, 60), px(27, 24.5))          # the start onto "revenue", under its middle
+        assert "(tdw2.south) -- (tdw1.south)" in host.text
+        assert "\\SMTikzword{tdw2}{revenue}" in host.text and "\\SMTikzword{tdw1}{costs}" in host.text
+    finally:
+        widget.close()
+
+
+def test_a_pinned_line_stays_while_a_render_arrives_without_its_words_and_an_end_near_a_word_pins(qapp):
+    """The user's second case: after a pin the next render's page has no words for a moment (they are read after
+    it is shown); the line is still drawn and can be clicked. An end dropped just below a word pins to it."""
+    text = with_drawing(TEXT, drawing_of(TEXT).adding(Arrow(10, 60, 50, 60)))
+    words = [word(text, "revenue", 20), word(text, "costs", 70)]
+    widget, host = pinned_overlay(qapp, text, words)
+    try:
+        widget.selected = 0
+        drag(widget, px(50, 60), px(75, 27.5))          # 2.5 mm below "costs" (its box ends at 25 mm)
+        assert "(10,60) -- (tdw1.south)" in host.text and "\\SMTikzword{tdw1}{costs}" in host.text
+        arrived = page(rendered=host.text)              # the new render, its words not read yet
+        arrived.words = None
+        widget._page_changed(arrived)
+        assert widget.resolved(drawing_of(host.text).items[0]) is not None
+        widget.selected = None
+        drag(widget, px(42.5, 42.5), px(42.5, 42.5))
+        assert widget.selected == 0 and widget.pin_button.isVisible()
+        widget.selected = None
+        widget._sync_palette()
+        assert not widget.pin_button.isVisible()        # only for a selected line
+        widget.selected = 0
+        drag(widget, px(10, 60), px(30, 50))            # the start nowhere near a word: not pinned
+        assert "(30,50) -- (tdw1.south)" in host.text
+    finally:
+        widget.close()
+
+
+def test_the_pin_button_p_and_ctrl_place_an_end_without_pinning(qapp):
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    text = with_drawing(TEXT, drawing_of(TEXT).adding(Arrow(10, 60, 50, 60)))
+    words = [word(text, "revenue", 20), word(text, "costs", 70)]
+    widget, host = pinned_overlay(qapp, text, words)
+    try:
+        widget.selected = 0
+        drag(widget, px(50, 60), px(73, 24.5), Qt.KeyboardModifier.ControlModifier)    # Ctrl: placed freely
+        assert "SMTikzword" not in host.text and "(10,60) -- (73,24.5)" in host.text
+        assert widget.pin_button.isVisible() and DrawOverlay.pin_words
+        widget.pin_button.click()                                                     # off
+        assert not DrawOverlay.pin_words and "off" in widget.pin_button.toolTip()
+        drag(widget, px(73, 24.5), px(23, 24.5))
+        assert "SMTikzword" not in host.text and "(10,60) -- (23,24.5)" in host.text
+        QTest.keyClick(widget, Qt.Key.Key_P)                                          # P: on again
+        assert DrawOverlay.pin_words
+        drag(widget, px(23, 24.5), px(73, 24.5))
+        assert "(10,60) -- (tdw1.south)" in host.text
+    finally:
+        DrawOverlay.pin_words = True
+        widget.close()

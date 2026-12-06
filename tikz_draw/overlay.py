@@ -16,8 +16,10 @@ colour), so it can also be pasted into the Source view or another slide.
 An arrow's end dragged onto a word of the slide is pinned to it (pins.py): the word under the pointer is outlined while
 dragging, and dropping there wraps it in \\SMTikzword and writes the end as the node at the anchor nearest the drop
 point, so the arrow follows the word when the text reflows. A pinned end is drawn with a dot where the rendered page
-has its word; dragging it off the word, or moving the whole arrow, unpins it. This needs the page's words
-(PreviewToolContext.word_at, SlideMage 1.2.2-beta.2); without them ends are never pinned.
+has its word; dragging it off the word, or moving the whole arrow, unpins it. The pin button (P) turns pinning off
+and on, and Ctrl (or Shift, which also keeps the line at 45 degree steps) held while dragging places an end without
+pinning it (user, 2026-12-06). This needs the page's words (PreviewToolContext.word_at, SlideMage 1.2.2-beta.2);
+without them ends are never pinned.
 """
 from __future__ import annotations
 
@@ -65,7 +67,12 @@ TIP_ICON_PX = 40                # the tip menu's icons, square, so a tip's shape
 HIT_PX = 6          # how near the pointer must be to an outline or a handle, in pixels
 HANDLE_PX = 7       # a handle's side
 PIN_DOT_PX = 5      # a pinned end's dot
+PIN_REACH_MM = 3.0  # an arrow end dropped this near a word is pinned to it
+PIN_TIP = ("Pinning to words is on (P): a line's end dropped on a word follows it. Hold Ctrl while dragging to place "
+           "an end freely")
+PIN_OFF_TIP = "Pinning to words is off (P): line ends are placed freely"
 CLICK_MM = 1.0      # a drag shorter than this is a click: a shape of the default size
+CLICK_PX = 4        # a select or handle drag shorter than this (pixels) is a click: nothing moves
 DEFAULT_SIZE = (30.0, 15.0)
 ARROW_LENGTH = 20.0
 # The drawing order: (where, menu label, key, with Shift). Later shapes are drawn on top.
@@ -273,6 +280,7 @@ class DrawOverlay(QWidget):
     """The widget build(context) returns. `host` is the plugin's Host."""
 
     copied: tuple[str, object] | None = None     # (clipboard text, slide) of the last copy, for pasting in place
+    pin_words = True        # whether a line's end dropped on a word is pinned to it; kept while SlideMage runs
 
     def __init__(self, host, context) -> None:
         super().__init__()
@@ -288,7 +296,9 @@ class DrawOverlay(QWidget):
         self.drag: tuple | None = None          # (what, ...) while the mouse button is down
         self.preview = None                     # (index or None, shape) while dragging
         self.hover_word = None                  # the page word under a dragged arrow end (PageWord), to pin it to
+        self.press: tuple[float, float] | None = None   # where the mouse button went down (mm)
         self.pin_boxes: dict[str, tuple[float, float, float, float]] = {}   # node name -> its box on the page, mm
+        self._pins_slide = None                 # the slide pin_boxes belong to
         self.style = Style()                    # the colour and thickness new shapes get
         self.tips: tuple[str, str] = NO_TIPS      # the tips (start, end) new lines get
         self._build_palette()
@@ -324,6 +334,8 @@ class DrawOverlay(QWidget):
         self.round_button.clicked.connect(self._round_menu)
         self.tip_button = self.host.IconButton("arrow_right_alt", "Arrow tips")
         self.tip_button.clicked.connect(self._tip_menu)
+        self.pin_button = self.host.IconButton("push_pin", PIN_TIP)
+        self.pin_button.clicked.connect(self.toggle_pinning)
         self.layer_button = self.host.IconButton("flip_to_front", "Drawing order (PgUp, PgDn)")
         self.layer_button.clicked.connect(self._layer_menu)
         self.delete_button = self.host.IconButton("delete", "Delete (Del)")
@@ -332,7 +344,7 @@ class DrawOverlay(QWidget):
         done.clicked.connect(self.context.close)
         self.close_button = done
         for widget in (self.color_button, self.width_button, self.fill_button, self.round_button, self.tip_button,
-                       self.layer_button, self.delete_button, done):
+                       self.pin_button, self.layer_button, self.delete_button, done):
             row.addWidget(widget)
         outer.addLayout(row)
         # The selected shape's reveal steps: one button per step of the slide, pressed where the shape shows.
@@ -364,6 +376,10 @@ class DrawOverlay(QWidget):
         # nothing selected, all of them: they set what new shapes get).
         kind = type(selected) if selected is not None else KINDS.get(self.tool)
         self.tip_button.setVisible(kind in (None, Arrow))
+        self.pin_button.setVisible(isinstance(selected, Arrow))      # only for a line that can be pinned
+        if hasattr(self.pin_button, "set_active"):
+            self.pin_button.set_active(DrawOverlay.pin_words)
+        self.pin_button.setToolTip(PIN_TIP if DrawOverlay.pin_words else PIN_OFF_TIP)
         self.fill_button.setVisible(kind is None or kind in FILLED)
         self.round_button.setVisible(kind is None or kind in ROUNDED)
         self.delete_button.setEnabled(editable and selected is not None)
@@ -616,16 +632,27 @@ class DrawOverlay(QWidget):
         return [(i, s) for i, s in found if s is not None]
 
     def word_at(self, x: float, y: float):
-        """The page word at the point (mm) that an arrow end can be pinned to: one whose place in the slide's text is
-        known; None without one or on a SlideMage without page words."""
-        find = getattr(self.context, "word_at", None)
-        if find is None:
-            return None
-        try:
-            word = find(g.mm_to_pt(x), g.mm_to_pt(y))
-        except Exception:
-            return None
-        return word if word is not None and word.source is not None else None
+        """The page word an arrow end at the point (mm) is pinned to: the one under it, else the nearest within
+        PIN_REACH_MM (an arrow's tip is usually dropped just below or beside its word), of those whose place in the
+        slide's text is known; None without one or on a SlideMage without page words."""
+        words = getattr(self.page, "words", None) if self.page is not None else None
+        if not words:
+            find = getattr(self.context, "word_at", None)
+            try:
+                word = find(g.mm_to_pt(x), g.mm_to_pt(y)) if find is not None else None
+            except Exception:
+                return None
+            return word if word is not None and word.source is not None else None
+        px, py = g.mm_to_pt(x), g.mm_to_pt(y)
+        reach = g.mm_to_pt(PIN_REACH_MM)
+
+        def gap(word) -> float:
+            x0, y0, x1, y1 = word.box
+            return math.hypot(max(x0 - px, 0, px - x1), max(y0 - py, 0, py - y1))
+
+        near = [(gap(w), w) for w in words if w.source is not None]
+        near = [(d, w) for d, w in near if d <= reach]
+        return min(near, key=lambda pair: pair[0])[1] if near else None
 
     def pin_end(self, index: int, original, shape, handle: str, word, point: tuple[float, float]) -> bool:
         """Commit `shape` (the arrow at `index` with its `handle` end dragged) with that end pinned to the page word
@@ -661,7 +688,7 @@ class DrawOverlay(QWidget):
             return drawing.with_item(index, pinned)
 
         if self.commit(change, lambda d: index, text_change):
-            self.pin_boxes[chosen["name"]] = self.pin_boxes.get(chosen["name"], box_mm)
+            self.pin_boxes.setdefault(chosen["name"], box_mm)
             return True
         return False
 
@@ -706,10 +733,14 @@ class DrawOverlay(QWidget):
                     self.rendered = drawing_of(self.page.rendered_text)
                 except BlockError:
                     self.rendered = None
-        self.pin_boxes = {}
+        # Where the pinned words are: the page's words, once a render has them; until then (a render after a pin
+        # arrives first without its words) the places known so far, so a pinned line stays shown and clickable.
+        if self.page is None or self.page.slide != self._pins_slide:
+            self.pin_boxes = {}
+            self._pins_slide = self.page.slide if self.page is not None else None
         if self.page is not None:
             found = pins.boxes(self.page.rendered_text, getattr(self.page, "words", None))
-            self.pin_boxes = {name: tuple(g.pt_to_mm(v) for v in box) for name, box in found.items()}
+            self.pin_boxes.update({name: tuple(g.pt_to_mm(v) for v in box) for name, box in found.items()})
         if self.selected is not None and self.selected_shape() is None:
             self.selected = None
         self._sync_palette()
@@ -1009,6 +1040,7 @@ class DrawOverlay(QWidget):
             return
         tolerance = HIT_PX / self.page_map().px_per_mm
         x, y = point
+        self.press = point
         if self.tool == "select":
             shape = self.selected_shape()
             shape = self.resolved(shape) if shape is not None else None
@@ -1034,6 +1066,10 @@ class DrawOverlay(QWidget):
         free = bool(event.modifiers() & Qt.KeyboardModifier.AltModifier)
         shift = bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier)
         what = self.drag[0]
+        if what in ("handle", "move") and self.press is not None and self._is_click(x, y):
+            # A click selects: the shape stays as it is (a click on a pinned line or its end must not unpin it).
+            self.hover_word = None
+            return self.drag[1], self.drag[-1]
         if what == "create":
             kind, (x1, y1) = self.drag[1], self.drag[2]
             if shift:
@@ -1043,7 +1079,9 @@ class DrawOverlay(QWidget):
         if what == "handle":
             index, handle, shape = self.drag[1:]
             self.hover_word = None
-            if isinstance(shape, Arrow) and handle in ("start", "end") and not shift:
+            ctrl = bool(event.modifiers() & Qt.KeyboardModifier.ControlModifier)
+            if isinstance(shape, Arrow) and handle in ("start", "end") and DrawOverlay.pin_words \
+                    and not shift and not ctrl:
                 self.hover_word = self.word_at(x, y)
             if self.hover_word is not None:     # the end sits on the word's anchor nearest the pointer
                 box = tuple(g.pt_to_mm(v) for v in self.hover_word.box)
@@ -1059,6 +1097,16 @@ class DrawOverlay(QWidget):
         if not free:
             dx, dy = g.snap(dx), g.snap(dy)
         return index, g.moved(shape, dx, dy)
+
+    def toggle_pinning(self) -> None:
+        """Turn pinning line ends to words off or on (the pin button, P)."""
+        DrawOverlay.pin_words = not DrawOverlay.pin_words
+        self._sync_palette()
+
+    def _is_click(self, x: float, y: float) -> bool:
+        """Whether the pointer is still within a click's wobble of where the button went down."""
+        page = self.page_map()
+        return page is not None and math.hypot(x - self.press[0], y - self.press[1]) * page.px_per_mm < CLICK_PX
 
     def mouseMoveEvent(self, event) -> None:
         if self.drag is not None:
@@ -1115,6 +1163,9 @@ class DrawOverlay(QWidget):
             if key == shortcut and not mods & ~Qt.KeyboardModifier.ShiftModifier:
                 self.set_tool(tool)
                 return
+        if key == Qt.Key.Key_P and not mods:
+            self.toggle_pinning()
+            return
         if key in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace):
             self.delete_selected()
             return
