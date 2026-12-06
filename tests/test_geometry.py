@@ -88,7 +88,7 @@ def test_handle_positions():
     assert g.handles(Rect(20, 30, 60, 50)) == {"nw": (20, 30), "n": (40, 30), "ne": (60, 30), "e": (60, 40),
                                                "se": (60, 50), "s": (40, 50), "sw": (20, 50), "w": (20, 40)}
     assert g.handles(Ellipse(95, 40, 15, 8))["ne"] == (110, 32)
-    assert g.handles(Arrow(1, 2, 3, 4)) == {"start": (1, 2), "end": (3, 4)}
+    assert g.handles(Arrow(1, 2, 3, 4)) == {"start": (1, 2), "end": (3, 4), "bend": (2, 3)}
     assert g.handle_at(Rect(20, 30, 60, 50), 59.7, 40.2, 0.5) == "e"
     assert g.handle_at(Rect(20, 30, 60, 50), 40, 40, 0.5) is None
 

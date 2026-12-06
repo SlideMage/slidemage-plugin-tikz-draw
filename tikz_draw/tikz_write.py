@@ -184,6 +184,16 @@ def text_tail(item: Item, first: str, second: str) -> str:
     return let + node
 
 
+def connector(arrow: Arrow) -> str:
+    """What joins a line's ends: "--" when straight, else TikZ's bend ("to[bend left=30]", "to[bend right=90,
+    looseness=1.5]")."""
+    if not arrow.bend:
+        return "--"
+    side = "left" if arrow.bend > 0 else "right"
+    loose = f", looseness={fmt(arrow.looseness)}" if arrow.looseness != 1 else ""
+    return f"to[bend {side}={fmt(abs(arrow.bend))}{loose}]"
+
+
 def draw_command(item: Item) -> str:
     """The shape's \\draw command, without a reveal wrapper."""
     opts = options(item)
@@ -208,7 +218,7 @@ def draw_command(item: Item) -> str:
     elif isinstance(item, Arrow):
         first = item.pin1.ref() if item.pin1 else f"({fmt(item.x1)},{fmt(item.y1)})"
         second = item.pin2.ref() if item.pin2 else f"({fmt(item.x2)},{fmt(item.y2)})"
-        path = f"{first}{a} -- {second}{b}"
+        path = f"{first}{a} {connector(item)} {second}{b}"
     elif isinstance(item, BlockArrow) and (item.pin1 or item.pin2):
         first = item.pin1.ref() if item.pin1 else f"({fmt(item.x1)},{fmt(item.y1)})"
         second = item.pin2.ref() if item.pin2 else f"({fmt(item.x2)},{fmt(item.y2)})"
