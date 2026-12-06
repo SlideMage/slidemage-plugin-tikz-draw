@@ -8,6 +8,9 @@ millimeters from the page's top-left corner, which you can edit by hand; the nex
   drag (a block arrow from its tail to its point), or click for a default size. Positions snap to 0.5 mm; hold Shift for a square, a circle or a straight line, Alt to place freely.
 - **Change** a shape with Select (V): drag it to move it, drag a handle to resize it (past the opposite side
   it turns the box over), nudge it 1 mm with the arrow keys (5 mm with Shift), remove it with Delete.
+- **Curve** a line: drag the round handle in its middle sideways and the line bends into an arc, written as
+  `(a) to[bend left=30] (b)` (`bend right`, and past 90 degrees a `looseness`). Drag it back onto the straight
+  line, or pick Straighten in the right-click menu, to straighten it.
 - **Text in shapes:** a rectangle, an ellipse or a block arrow can hold text: select it and click the Text button,
   or double-click it. One line per line; a bare %, # or & is escaped for you, and LaTeX works (`$x^2$`,
   `\textbf{...}`). It is written as a node in the shape's middle, `($(20,30)!0.5!(60,50)$) node[align=center,

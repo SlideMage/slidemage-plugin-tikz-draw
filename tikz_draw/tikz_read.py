@@ -3,7 +3,7 @@
 """The slide's TikZ block back into a Drawing, leniently. Pure Python, no Qt.
 
 A body line is a shape when it is one of the writer's three forms (spaces, option order, units mm/cm/pt/bp/in, the
-"ellipse (a and b)" and "circle" spellings allowed), with or without \\deckrevealfinal[spec]{...}, \\deckreveal[spec]{...},
+"ellipse (a and b)" and "circle" spellings and a line's "to[bend left=30]" allowed), with or without \\deckrevealfinal[spec]{...}, \\deckreveal[spec]{...},
 \\visible<spec>{...} or \\deckonly<spec>[instructor]{...} around it (spec: steps and ranges, "1-2,4"). Any other line becomes an Unknown item, written back unchanged: the editor never
 loses what it does not understand. A coordinate with a unit is TikZ's own: y counts upwards then.
 """
@@ -41,7 +41,11 @@ SPOT_POINT = r"(tds\d+)-([ab])(?:\s*\|-\s*(tds\d+)-([ab]))?"
 SPOT_RE = re.compile(rf"\(\s*{SPOT_POINT}\s*\)\Z")
 SPOT_MID_RE = re.compile(rf"\(\s*\$\s*\(\s*{SPOT_POINT}\s*\)\s*!\s*0?\.5\s*!\s*\(\s*{SPOT_POINT}\s*\)\s*\$\s*\)\Z")
 # A line with an end on a named node: "(tdw1.south) -- (80,40)", "(a) -- (b.north east)".
-ENDS_RE = re.compile(r"(\((?:[^()]|\([^()]*\))*\))\s*--\s*(\((?:[^()]|\([^()]*\))*\))\s*\Z")
+ENDS_RE = re.compile(r"(\((?:[^()]|\([^()]*\))*\))\s*(?:--|to\s*\[([^\[\]]*)\])\s*(\((?:[^()]|\([^()]*\))*\))\s*\Z")
+# A bent line's options: "bend left", "bend right=45", "looseness=1.5".
+BEND_RE = re.compile(rf"bend\s+(left|right)\s*(?:=\s*({NUMBER}))?\Z")
+LOOSENESS_RE = re.compile(rf"looseness\s*=\s*({NUMBER})\Z")
+DEFAULT_BEND = 30.0         # TikZ's "bend left" without an angle
 NODE_RE = re.compile(r"\(\s*([A-Za-z][\w-]*)\s*(?:\.\s*(" + "|".join(sorted(ANCHORS, key=len, reverse=True))
                      + r"))?\s*\)\Z")
 POINT_RE = re.compile(rf"{POINT}\Z")
@@ -306,17 +310,35 @@ def _squeezed(text: str) -> str:
     return re.sub(r"\s+", "", text)
 
 
+def _bend(options: str) -> tuple[float, float] | None:
+    """(bend in degrees, positive to the left; looseness) of a "to[...]" with one bend option and at most a
+    looseness; None for any other "to" (kept as written)."""
+    bend = looseness = None
+    for opt in split_options(options):
+        if bend is None and (match := BEND_RE.match(opt)):
+            angle = float(match.group(2)) if match.group(2) is not None else DEFAULT_BEND
+            bend = angle if match.group(1) == "left" else -angle
+        elif looseness is None and (match := LOOSENESS_RE.match(opt)) and float(match.group(1)) > 0:
+            looseness = float(match.group(1))
+        else:
+            return None
+    if bend is None or not -180 < bend < 180:
+        return None
+    return bend, looseness if looseness is not None else 1.0
+
+
 def _unnamed_shape(opts: list[str], path: str, reveal: Reveal | None, line: str) -> Item | None:
     ends = ENDS_RE.match(path)
     if ends is not None:
-        first, second = _end(ends.group(1)), _end(ends.group(2))
-        if first is not None and second is not None:
+        first, second = _end(ends.group(1)), _end(ends.group(3))
+        bent = _bend(ends.group(2)) if ends.group(2) is not None else (0.0, 1.0)
+        if first is not None and second is not None and bent is not None:
             found = _style(opts, arrow=True)
             if found is None:
                 return None
             style, (start, end) = found
             return Arrow(first[0], first[1], second[0], second[1], style, reveal, line, start=start, end=end,
-                         pin1=first[2], pin2=second[2])
+                         pin1=first[2], pin2=second[2], bend=bent[0], looseness=bent[1])
     found = _style(opts, arrow=False)
     if found is None:
         return None

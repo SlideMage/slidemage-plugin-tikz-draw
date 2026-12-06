@@ -360,11 +360,17 @@ class Arrow:
     pin1: "Pin | Spot | None" = None     # the start pinned to a node or to a point of another shape
     pin2: "Pin | Spot | None" = None     # the end pinned to a node or to a point of another shape
     name: str | None = None       # set while another shape's end is pinned to one of its points: "tds1"
+    bend: float = 0.0             # degrees, TikZ's "bend left" (positive) or "bend right" (negative); 0: straight
+    looseness: float = 1.0        # TikZ's looseness of the bend (above 1 bulges further than a 90 degree bend)
 
     def __post_init__(self) -> None:
         for tip in (self.start, self.end):
             if tip not in TIPS:
                 raise ValueError(f"unknown arrow tip {tip!r}")
+        if not -180 < self.bend < 180:
+            raise ValueError(f"a bend is between -180 and 180 degrees: {self.bend!r}")
+        if self.looseness <= 0:
+            raise ValueError(f"a looseness must be positive: {self.looseness!r}")
 
     def __eq__(self, other) -> bool:
         """Equal when written alike: a pinned end's coordinates do not count, a free end's do."""
@@ -375,19 +381,67 @@ class Arrow:
                                                   (other.pin2, (other.x2, other.y2)))]
         mine = [c if is_free else None for is_free, c in free]
         theirs = [c if is_free else None for is_free, c in other_free]
-        return mine == theirs and (self.style, self.reveal, self.start, self.end, self.pin1, self.pin2, self.name) == \
-            (other.style, other.reveal, other.start, other.end, other.pin1, other.pin2, other.name)
+        return mine == theirs and self._key() == other._key()
+
+    def _key(self) -> tuple:
+        bend = (self.bend, self.looseness) if self.bend else (0.0, 1.0)
+        return self.style, self.reveal, self.start, self.end, self.pin1, self.pin2, self.name, bend
 
     def __hash__(self) -> int:
-        return hash((self.style, self.reveal, self.start, self.end, self.pin1, self.pin2, self.name))
+        return hash(self._key())
 
     @property
     def pins(self) -> tuple["Pin | None", "Pin | None"]:
         return self.pin1, self.pin2
 
     @property
+    def controls(self) -> tuple[tuple[float, float], tuple[float, float]] | None:
+        """The control points (mm) of the cubic curve TikZ draws for a bent line (`to[bend left=30]`), None for a
+        straight one. TikZ leaves the start `bend` degrees left of the line's direction and comes into the end as
+        much from the same side, its control points looseness * 0.3915 of the line's length from the ends."""
+        if not self.bend:
+            return None
+        dx, dy = self.x2 - self.x1, self.y2 - self.y1
+        length = math.hypot(dx, dy)
+        if not length:
+            return None
+        ux, uy = dx / length, dy / length
+        nx, ny = uy, -ux                                    # the left side (y grows downwards)
+        k = BEND_DISTANCE * self.looseness * length
+        c, s = math.cos(math.radians(self.bend)), math.sin(math.radians(self.bend))
+        return ((self.x1 + k * (c * ux + s * nx), self.y1 + k * (c * uy + s * ny)),
+                (self.x2 + k * (-c * ux + s * nx), self.y2 + k * (-c * uy + s * ny)))
+
+    def curve(self, segments: int = 48) -> list[tuple[float, float]]:
+        """Points (mm) along the line as TikZ draws it: its two ends when straight, else `segments` + 1 points."""
+        controls = self.controls
+        if controls is None:
+            return [(self.x1, self.y1), (self.x2, self.y2)]
+        return [cubic_point((self.x1, self.y1), *controls, (self.x2, self.y2), k / segments)
+                for k in range(segments + 1)]
+
+    @property
+    def middle(self) -> tuple[float, float]:
+        """The point halfway along the line (mm): on a bent line, the top of its bulge."""
+        controls = self.controls
+        if controls is None:
+            return (self.x1 + self.x2) / 2, (self.y1 + self.y2) / 2
+        return cubic_point((self.x1, self.y1), *controls, (self.x2, self.y2), 0.5)
+
+    @property
     def box(self) -> tuple[float, float, float, float]:
-        return min(self.x1, self.x2), min(self.y1, self.y2), max(self.x1, self.x2), max(self.y1, self.y2)
+        xs, ys = zip(*self.curve())
+        return min(xs), min(ys), max(xs), max(ys)
+
+
+BEND_DISTANCE = 0.3915      # TikZ's control point distance for out/in (bend) curves, per unit of length, looseness 1
+
+
+def cubic_point(p0, p1, p2, p3, t: float) -> tuple[float, float]:
+    """The point at `t` (0 to 1) of the cubic Bezier curve p0 .. p1 and p2 .. p3."""
+    u = 1 - t
+    a, b, c, d = u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t
+    return (a * p0[0] + b * p1[0] + c * p2[0] + d * p3[0], a * p0[1] + b * p1[1] + c * p2[1] + d * p3[1])
 
 
 def _free_ends(shape) -> list:

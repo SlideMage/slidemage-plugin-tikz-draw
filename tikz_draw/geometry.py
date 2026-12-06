@@ -11,7 +11,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, replace
 
-from .model import Arrow, BlockArrow, Ellipse, Rect, Shape
+from .model import BEND_DISTANCE, Arrow, BlockArrow, Ellipse, Rect, Shape
 
 MM_PER_PT = 25.4 / 72      # a PDF point (TeX's bp) is 1/72 in
 SNAP_MM = 0.5
@@ -92,7 +92,9 @@ def hit(shape: Shape, x: float, y: float, tolerance: float) -> str | None:
     """Where the point (mm) is on the shape: "edge" within `tolerance` (mm) of its outline, "inside" within its
     area (rectangles and ellipses), else None. An arrow has only an edge."""
     if isinstance(shape, Arrow):
-        return "edge" if _segment_distance(x, y, shape.x1, shape.y1, shape.x2, shape.y2) <= tolerance else None
+        points = shape.curve()
+        near = any(_segment_distance(x, y, *a, *b) <= tolerance for a, b in zip(points, points[1:]))
+        return "edge" if near else None
     if isinstance(shape, BlockArrow):
         points = shape.corners
         if any(_segment_distance(x, y, *a, *b) <= tolerance for a, b in zip(points, points[1:] + points[:1])):
@@ -136,10 +138,10 @@ def topmost(shapes: list[tuple[int, Shape]], x: float, y: float, tolerance: floa
 # -- handles -----------------------------------------------------------------------------------------------------
 
 def handles(shape: Shape) -> dict[str, tuple[float, float]]:
-    """The shape's handles (mm): an arrow's "start" and "end"; the eight compass points of a rectangle's or an
-    ellipse's box."""
+    """The shape's handles (mm): a line's "start", "end" and "bend" (halfway along it, dragged sideways to bend it);
+    the eight compass points of a rectangle's or an ellipse's box."""
     if isinstance(shape, Arrow):
-        return {"start": (shape.x1, shape.y1), "end": (shape.x2, shape.y2)}
+        return {"start": (shape.x1, shape.y1), "end": (shape.x2, shape.y2), "bend": shape.middle}
     if isinstance(shape, BlockArrow):
         corners = shape.corners
         shaft = ((corners[0][0] + corners[1][0]) / 2, (corners[0][1] + corners[1][1]) / 2)
@@ -181,6 +183,9 @@ def drag_handle(shape: Shape, handle: str, x: float, y: float) -> Shape:
             return replace(shape, x1=x, y1=y, pin1=None)
         if handle == "end":
             return replace(shape, x2=x, y2=y, pin2=None)
+        if handle == "bend":        # the ends and their pins stay
+            bend, looseness = bend_for(shape, x, y)
+            return replace(shape, bend=bend, looseness=looseness)
         raise ValueError(f"an arrow has no handle {handle!r}")
     if isinstance(shape, BlockArrow):
         ux, uy, nx, ny = _axis(shape)
@@ -208,6 +213,30 @@ def drag_handle(shape: Shape, handle: str, x: float, y: float) -> Shape:
             sides[k], sides[o] = sides[o], sides[k]
             pins[k], pins[o] = pins[o], pins[k]
     return _with_box(replace(shape, side_pins=tuple(pins)), *sides)
+
+
+STRAIGHT_MM = 1.0           # a bend handle dragged this close to the straight line straightens it
+MAX_LOOSENESS = 5.0
+
+
+def bend_for(shape: Arrow, x: float, y: float) -> tuple[float, float]:
+    """(bend in degrees, looseness) of the line bent so that its middle lies as far to the side as the point (mm):
+    a bend up to 90 degrees, then a looseness above 1 for a wider bulge. Whole degrees and a looseness to 0.1;
+    (0, 1), straight, within STRAIGHT_MM of the straight line or for a line with no length."""
+    dx, dy = shape.x2 - shape.x1, shape.y2 - shape.y1
+    length = math.hypot(dx, dy)
+    if not length:
+        return 0.0, 1.0
+    nx, ny = dy / length, -dx / length                     # the left side (y grows downwards)
+    mx, my = (shape.x1 + shape.x2) / 2, (shape.y1 + shape.y2) / 2
+    side = (x - mx) * nx + (y - my) * ny                   # how far left of the line's middle
+    if abs(side) < STRAIGHT_MM:
+        return 0.0, 1.0
+    reach = 0.75 * BEND_DISTANCE * length                  # the middle's distance at 90 degrees, looseness 1
+    if abs(side) <= reach:
+        bend = round(math.degrees(math.asin(side / reach)))
+        return (float(bend), 1.0) if bend else (math.copysign(1.0, side), 1.0)
+    return math.copysign(90.0, side), min(MAX_LOOSENESS, round(abs(side) / reach, 1))
 
 
 def _side_to(sides: list, k: int, value: float) -> tuple[float, bool]:
