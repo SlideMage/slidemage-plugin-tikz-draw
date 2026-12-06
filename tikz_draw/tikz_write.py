@@ -78,10 +78,11 @@ def block_corners(shaft: float, head: float) -> str:
                         "cycle"])
 
 
-def block_between(first: str, second: str, shaft: float, head: float, head_length: float) -> str:
-    """A block arrow's path from the point `first` to `second` (nodes or coordinates), worked out by TikZ (calc)."""
+def block_between(first: str, second: str, shaft: float, head: float, head_length: float, named: str = "") -> str:
+    """A block arrow's path from the point `first` to `second` (nodes or coordinates), worked out by TikZ (calc);
+    `named`: the coordinates naming its ends, before the outline."""
     return (f"let \\p1 = {first}, \\p2 = {second}, \\n1 = {{atan2(\\y2-\\y1,\\x2-\\x1)}}, "
-            f"\\n2 = {{min({fmt(head_length)}mm,veclen(\\x2-\\x1,\\y2-\\y1))}} in {block_corners(shaft, head)}")
+            f"\\n2 = {{min({fmt(head_length)}mm,veclen(\\x2-\\x1,\\y2-\\y1))}} in {named}{block_corners(shaft, head)}")
 
 
 def corner(x: float, x_pin, y: float, y_pin) -> str:
@@ -100,26 +101,33 @@ def draw_command(item: Item) -> str:
     """The shape's \\draw command, without a reveal wrapper."""
     opts = options(item)
     head = "\\draw" + (f"[{', '.join(opts)}]" if opts else "")
+    # A shape another one is pinned to names its two points: (name-a) and (name-b), see model.Spot.
+    a, b = (f" coordinate ({item.name}-a)", f" coordinate ({item.name}-b)") if item.name else ("", "")
     if isinstance(item, Rect):
         p = item.side_pins
-        path = f"{corner(item.x1, p[0], item.y1, p[1])} rectangle {corner(item.x2, p[2], item.y2, p[3])}"
+        path = f"{corner(item.x1, p[0], item.y1, p[1])}{a} rectangle {corner(item.x2, p[2], item.y2, p[3])}{b}"
     elif isinstance(item, Ellipse) and any(item.side_pins):
         # A side on a node: the box's corners as points, the ellipse in their middle (calc, which SlideMage loads).
         (left, top, right, bottom), p = item.box, item.side_pins
+        named = f"(\\p1){a} (\\p2){b} " if a else ""
         path = (f"let \\p1 = {corner(left, p[0], top, p[1])}, \\p2 = {corner(right, p[2], bottom, p[3])} in "
-                f"{ELLIPSE_BETWEEN}")
+                f"{named}{ELLIPSE_BETWEEN}")
     elif isinstance(item, Ellipse):
-        path = f"({fmt(item.cx)},{fmt(item.cy)}) ellipse [x radius={fmt(item.rx)}, y radius={fmt(item.ry)}]"
+        left, top, right, bottom = item.box
+        named = f"({fmt(left)},{fmt(top)}){a} ({fmt(right)},{fmt(bottom)}){b} " if a else ""
+        path = f"{named}({fmt(item.cx)},{fmt(item.cy)}) ellipse [x radius={fmt(item.rx)}, y radius={fmt(item.ry)}]"
     elif isinstance(item, Arrow):
         first = item.pin1.ref() if item.pin1 else f"({fmt(item.x1)},{fmt(item.y1)})"
         second = item.pin2.ref() if item.pin2 else f"({fmt(item.x2)},{fmt(item.y2)})"
-        path = f"{first} -- {second}"
+        path = f"{first}{a} -- {second}{b}"
     elif isinstance(item, BlockArrow) and (item.pin1 or item.pin2):
         first = item.pin1.ref() if item.pin1 else f"({fmt(item.x1)},{fmt(item.y1)})"
         second = item.pin2.ref() if item.pin2 else f"({fmt(item.x2)},{fmt(item.y2)})"
-        path = block_between(first, second, item.shaft, item.head, item.head_length)
+        path = block_between(first, second, item.shaft, item.head, item.head_length,
+                             f"(\\p1){a} (\\p2){b} " if a else "")
     elif isinstance(item, BlockArrow):
-        path = " -- ".join(f"({fmt(x)},{fmt(y)})" for x, y in item.corners) + " -- cycle"
+        named = f"({fmt(item.x1)},{fmt(item.y1)}){a} ({fmt(item.x2)},{fmt(item.y2)}){b} " if a else ""
+        path = named + " -- ".join(f"({fmt(x)},{fmt(y)})" for x, y in item.corners) + " -- cycle"
     else:
         raise TypeError(f"not a shape: {item!r}")
     return f"{head} {path};"

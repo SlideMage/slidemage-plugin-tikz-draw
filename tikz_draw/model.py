@@ -169,13 +169,14 @@ class Rect:
     reveal: Reveal | None = None
     line: str | None = field(default=None, compare=False)    # as read; written back while it still reads as this
     side_pins: tuple = NO_SIDE_PINS
+    name: str | None = None       # set while another shape's end is pinned to one of its points: "tds1"
 
     def _sides(self) -> tuple[float, float, float, float]:
         return self.x1, self.y1, self.x2, self.y2
 
     def _key(self) -> tuple:
         free = tuple(None if pin is not None else value for value, pin in zip(self._sides(), self.side_pins))
-        return free, self.style, self.reveal, self.side_pins
+        return free, self.style, self.reveal, self.side_pins, self.name
 
     def __eq__(self, other) -> bool:
         """Equal when written alike: a pinned side's place does not count, a free side's does."""
@@ -184,7 +185,7 @@ class Rect:
         return self._key() == other._key()
 
     def __hash__(self) -> int:
-        return hash((self.style, self.reveal, self.side_pins))
+        return hash((self.style, self.reveal, self.side_pins, self.name))
 
     @property
     def box(self) -> tuple[float, float, float, float]:
@@ -205,13 +206,14 @@ class Ellipse:
     reveal: Reveal | None = None
     line: str | None = field(default=None, compare=False)    # as read; written back while it still reads as this
     side_pins: tuple = NO_SIDE_PINS
+    name: str | None = None       # set while another shape's end is pinned to one of its points: "tds1"
 
     def _sides(self) -> tuple[float, float, float, float]:
         return self.box
 
     def _key(self) -> tuple:
         free = tuple(None if pin is not None else value for value, pin in zip(self._sides(), self.side_pins))
-        return free, self.style, self.reveal, self.side_pins
+        return free, self.style, self.reveal, self.side_pins, self.name
 
     def __eq__(self, other) -> bool:
         """Equal when written alike: a pinned side's place does not count, a free side's does."""
@@ -220,7 +222,7 @@ class Ellipse:
         return self._key() == other._key()
 
     def __hash__(self) -> int:
-        return hash((self.style, self.reveal, self.side_pins))
+        return hash((self.style, self.reveal, self.side_pins, self.name))
 
     @property
     def box(self) -> tuple[float, float, float, float]:
@@ -256,6 +258,44 @@ class Pin:
         return f"{self.name}.{self.anchor}" if self.anchor else self.name
 
 
+SPOT_NAME_RE = re.compile(r"tds\d+\Z")
+SPOT_CODES = ("a", "m", "b")
+
+
+@dataclass(frozen=True)
+class Spot:
+    """A line's or block arrow's end pinned to a point of another shape: the shape named `name` ("tds1") writes its
+    two points as the coordinates (tds1-a) and (tds1-b) (a box's first and second corner, a line's start and end),
+    and the point takes its x from `x` and its y from `y`: "a", "b", or "m" halfway between them. A box has nine
+    such points (corners, middles of the sides, centre), a line or block arrow three (its ends and its middle)."""
+
+    name: str
+    x: str
+    y: str
+
+    def __post_init__(self) -> None:
+        if not SPOT_NAME_RE.match(self.name) or self.x not in SPOT_CODES or self.y not in SPOT_CODES:
+            raise ValueError(f"not a shape point: {self!r}")
+
+    def ref(self) -> str:
+        """As TikZ writes it: "(tds1-a)", "(tds1-a |- tds1-b)" (x of a, y of b), "($(tds1-a)!0.5!(tds1-b |- tds1-a)$)"
+        (the middle of the side through a)."""
+        if "m" not in (self.x, self.y):
+            return f"({self._point(self.x, self.y)})"
+        first = self._point(*("a" if c == "m" else c for c in (self.x, self.y)))
+        second = self._point(*("b" if c == "m" else c for c in (self.x, self.y)))
+        return f"($({first})!0.5!({second})$)"
+
+    def _point(self, x: str, y: str) -> str:
+        return f"{self.name}-{x}" if x == y else f"{self.name}-{x} |- {self.name}-{y}"
+
+    def point(self, a: tuple[float, float], b: tuple[float, float]) -> tuple[float, float]:
+        """The point (mm), given the shape's points a and b."""
+        def pick(code: str, k: int) -> float:
+            return a[k] if code == "a" else b[k] if code == "b" else (a[k] + b[k]) / 2
+        return pick(self.x, 0), pick(self.y, 1)
+
+
 @dataclass(frozen=True)
 class Arrow:
     """A line from (x1, y1) to (x2, y2). An end with a pin (`pin1` at the start, `pin2` at the end) is written as the
@@ -270,8 +310,9 @@ class Arrow:
     line: str | None = field(default=None, compare=False)    # as read; written back while it still reads as this
     start: str = DEFAULT_TIP    # the tip at (x1, y1), one of TIPS
     end: str = DEFAULT_TIP      # the tip at (x2, y2)
-    pin1: Pin | None = None     # the start pinned to a node
-    pin2: Pin | None = None     # the end pinned to a node
+    pin1: "Pin | Spot | None" = None     # the start pinned to a node or to a point of another shape
+    pin2: "Pin | Spot | None" = None     # the end pinned to a node or to a point of another shape
+    name: str | None = None       # set while another shape's end is pinned to one of its points: "tds1"
 
     def __post_init__(self) -> None:
         for tip in (self.start, self.end):
@@ -287,11 +328,11 @@ class Arrow:
                                                   (other.pin2, (other.x2, other.y2)))]
         mine = [c if is_free else None for is_free, c in free]
         theirs = [c if is_free else None for is_free, c in other_free]
-        return mine == theirs and (self.style, self.reveal, self.start, self.end, self.pin1, self.pin2) == \
-            (other.style, other.reveal, other.start, other.end, other.pin1, other.pin2)
+        return mine == theirs and (self.style, self.reveal, self.start, self.end, self.pin1, self.pin2, self.name) == \
+            (other.style, other.reveal, other.start, other.end, other.pin1, other.pin2, other.name)
 
     def __hash__(self) -> int:
-        return hash((self.style, self.reveal, self.start, self.end, self.pin1, self.pin2))
+        return hash((self.style, self.reveal, self.start, self.end, self.pin1, self.pin2, self.name))
 
     @property
     def pins(self) -> tuple["Pin | None", "Pin | None"]:
@@ -309,7 +350,7 @@ def _free_ends(shape) -> list:
 
 
 def _block_key(shape) -> tuple:
-    return shape.shaft, shape.head, shape.head_length, shape.style, shape.reveal, shape.pin1, shape.pin2
+    return shape.shaft, shape.head, shape.head_length, shape.style, shape.reveal, shape.pin1, shape.pin2, shape.name
 
 
 @dataclass(frozen=True)
@@ -329,8 +370,9 @@ class BlockArrow:
     style: Style = field(default_factory=Style)
     reveal: Reveal | None = None
     line: str | None = field(default=None, compare=False)    # as read; written back while it still reads as this
-    pin1: Pin | None = None     # the tail pinned to a node
-    pin2: Pin | None = None     # the point pinned to a node
+    pin1: "Pin | Spot | None" = None     # the tail pinned to a node or to a point of another shape
+    pin2: "Pin | Spot | None" = None     # the point pinned to a node or to a point of another shape
+    name: str | None = None       # set while another shape's end is pinned to one of its points: "tds1"
 
     def __eq__(self, other) -> bool:
         """Equal when written alike: a pinned end's coordinates do not count, a free end's do."""

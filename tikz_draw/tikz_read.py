@@ -10,10 +10,10 @@ loses what it does not understand. A coordinate with a unit is TikZ's own: y cou
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from .model import (ANCHORS, LINE_WIDTH_RE, THICKNESSES, TIPS, line_width, Arrow, BlockArrow, Drawing, Ellipse, Item,
-                    Pin, Rect, Reveal, Style, Unknown, block_arrow_from)
+                    Pin, Rect, Reveal, Spot, Style, Unknown, block_arrow_from)
 from .tikz_write import block_corners
 
 TO_MM = {"": 1.0, "mm": 1.0, "cm": 10.0, "in": 25.4, "bp": 25.4 / 72, "pt": 25.4 / 72.27}
@@ -26,13 +26,22 @@ LET_ELLIPSE_RE = re.compile(r"let\s*\\p1\s*=\s*(\([^()]*\))\s*,\s*\\p2\s*=\s*(\(
                             r"\(\$\(\\p1\)!0?\.5!\(\\p2\)\$\)\s*ellipse\s*\[\s*x radius\s*=\s*"
                             r"\{abs\(\\x2-\\x1\)/2\}\s*,\s*y radius\s*=\s*\{abs\(\\y2-\\y1\)/2\}\s*\]\s*\Z")
 # The block arrow tikz_write writes for one with an end on a node (its corners: tikz_write.block_corners).
-LET_BLOCK_RE = re.compile(r"let\s*\\p1\s*=\s*(\([^()]*\))\s*,\s*\\p2\s*=\s*(\([^()]*\))\s*,\s*"
+LET_BLOCK_RE = re.compile(r"let\s*\\p1\s*=\s*(\((?:[^()]|\([^()]*\))*\))\s*,\s*\\p2\s*=\s*(\((?:[^()]|\([^()]*\))*\))\s*,\s*"
                           r"\\n1\s*=\s*\{atan2\(\\y2-\\y1,\\x2-\\x1\)\}\s*,\s*"
                           rf"\\n2\s*=\s*\{{min\(({NUMBER})mm,veclen\(\\x2-\\x1,\\y2-\\y1\)\)\}}\s*in\s*(.*)\Z")
 BLOCK_HALF_RE = re.compile(rf"\(\\n1\+90:({NUMBER})mm\)")
 ARROW_RE = re.compile(rf"{POINT}\s*--\s*{POINT}\s*\Z")
+# A point in parentheses, which may hold one level of parentheses itself: "($(tds1-a)!0.5!(tds1-b)$)".
+NESTED = r"\((?:[^()]|\([^()]*\))*\)"
+# A shape's named points (model.Spot): written inline after a point, or before the outline of an ellipse or block arrow.
+COORDINATE_RE = re.compile(r"\s*coordinate\s*\((tds\d+)-([ab])\)")
+NAMED_FIRST_RE = re.compile(rf"(let\s.*?\bin\s+)?({NESTED})\s*coordinate\s*\((tds\d+)-a\)\s*({NESTED})\s*"
+                            r"coordinate\s*\(\3-b\)\s+(?!--|rectangle)(.*)\Z")
+SPOT_POINT = r"(tds\d+)-([ab])(?:\s*\|-\s*(tds\d+)-([ab]))?"
+SPOT_RE = re.compile(rf"\(\s*{SPOT_POINT}\s*\)\Z")
+SPOT_MID_RE = re.compile(rf"\(\s*\$\s*\(\s*{SPOT_POINT}\s*\)\s*!\s*0?\.5\s*!\s*\(\s*{SPOT_POINT}\s*\)\s*\$\s*\)\Z")
 # A line with an end on a named node: "(tdw1.south) -- (80,40)", "(a) -- (b.north east)".
-ENDS_RE = re.compile(r"(\([^()]*\))\s*--\s*(\([^()]*\))\s*\Z")
+ENDS_RE = re.compile(r"(\((?:[^()]|\([^()]*\))*\))\s*--\s*(\((?:[^()]|\([^()]*\))*\))\s*\Z")
 NODE_RE = re.compile(r"\(\s*([A-Za-z][\w-]*)\s*(?:\.\s*(" + "|".join(sorted(ANCHORS, key=len, reverse=True))
                      + r"))?\s*\)\Z")
 POINT_RE = re.compile(rf"{POINT}\Z")
@@ -163,11 +172,40 @@ def _style(opts: list[str], arrow: bool) -> tuple[Style, tuple[str, str]] | None
     return style, (tips[0] if tips else ("none", "none"))
 
 
-def _end(text: str) -> tuple[float, float, Pin | None] | None:
-    """A line's end: (x, y, None) for a coordinate, (0, 0, pin) for a named node, None for anything else."""
+def _spot_point(groups) -> tuple[str, str, str] | None:
+    """(name, x code, y code) of "tds1-a" or "tds1-a |- tds1-b" (groups: name, code, name or None, code or None)."""
+    name, x, other, y = groups
+    if other is not None and other != name:
+        return None
+    return name, x, (y if other is not None else x)
+
+
+def _spot(text: str) -> Spot | None:
+    """A point of another shape as Spot.ref writes it, else None."""
+    spot = None
+    if match := SPOT_RE.match(text):
+        found = _spot_point(match.groups())
+        spot = Spot(*found) if found else None
+    elif match := SPOT_MID_RE.match(text):
+        first, second = _spot_point(match.groups()[:4]), _spot_point(match.groups()[4:])
+        if first and second and first[0] == second[0]:
+            codes = [p if p == q else "m" if {p, q} == {"a", "b"} else None
+                     for p, q in zip(first[1:], second[1:])]
+            spot = Spot(first[0], *codes) if None not in codes else None
+    if spot is None or re.sub(r"\s+", "", spot.ref()) != re.sub(r"\s+", "", text):
+        return None              # only the forms the editor writes
+    return spot
+
+
+def _end(text: str) -> tuple[float, float, Pin | Spot | None] | None:
+    """A line's end: (x, y, None) for a coordinate, (0, 0, pin) for a named node or a point of another shape (Spot),
+    None for anything else."""
     if match := POINT_RE.match(text):
         x, y = _point(match.groups(), 0)
         return x, y, None
+    if text.lstrip().startswith(("(tds", "($")):
+        spot = _spot(text)
+        return (0.0, 0.0, spot) if spot is not None else None
     if match := NODE_RE.match(text):
         return 0.0, 0.0, Pin(match.group(1), match.group(2))
     return None
@@ -179,11 +217,26 @@ def _corner(text: str):
     inner = text.strip()[1:-1]
     if "|-" not in inner:
         end = _end(text)
-        return None if end is None else (end[0], end[2], end[1], end[2])
+        if end is None or isinstance(end[2], Spot):
+            return None
+        return end[0], end[2], end[1], end[2]
     first, second = (_end(f"({part.strip()})") for part in inner.split("|-", 1))
-    if first is None or second is None:
-        return None
+    if first is None or second is None or isinstance(first[2], Spot) or isinstance(second[2], Spot):
+        return None      # a box's side is not pinned to another shape's point
     return first[0], first[2], second[1], second[2]
+
+
+def _named(path: str) -> tuple[str, str | None] | None:
+    """The path without the coordinates that name a shape's points, and the name (None without); None when they are
+    not written the editor's way."""
+    found = COORDINATE_RE.findall(path)
+    if not found:
+        return path, None
+    if len(found) != 2 or found[0][0] != found[1][0] or [c for _, c in found] != ["a", "b"]:
+        return None
+    if match := NAMED_FIRST_RE.match(path):      # an ellipse or block arrow: its points before its outline
+        return (match.group(1) or "") + match.group(5), match.group(3)
+    return COORDINATE_RE.sub("", path), found[0][0]
 
 
 def _shape(command: str, reveal: Reveal | None, line: str) -> Item | None:
@@ -191,6 +244,15 @@ def _shape(command: str, reveal: Reveal | None, line: str) -> Item | None:
     if parts is None:
         return None
     opts, path = parts
+    named = _named(path)
+    if named is None:
+        return None
+    path, name = named
+    shape = _unnamed_shape(opts, path, reveal, line)
+    return replace(shape, name=name) if shape is not None and name is not None else shape
+
+
+def _unnamed_shape(opts: list[str], path: str, reveal: Reveal | None, line: str) -> Item | None:
     ends = ENDS_RE.match(path)
     if ends is not None:
         first, second = _end(ends.group(1)), _end(ends.group(2))

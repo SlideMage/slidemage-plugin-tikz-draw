@@ -45,6 +45,16 @@ millimetres from the page's top-left corner, which you can edit by hand; the nex
   pins it while pinning is off). Shift never pins. While a fresh render's words are still being read, a note beside
   the pointer says pinning has to wait.
   Needs SlideMage 1.2.2-beta.2 or later (the page's words).
+- **Ends pinned to other shapes:** while you drag a line's or block arrow's end, the points of the other shapes show
+  as small rings: a rectangle's or ellipse's corners, side middles and centre, a line's or block arrow's ends and
+  middle. Drop the end within 2.5 mm of one and it is pinned there (the ring fills): when that shape moves or is
+  resized, the end follows. The shape gets a name (`tds1`) and writes its two points as coordinates,
+  `(20,30) coordinate (tds1-a) rectangle (60,50) coordinate (tds1-b)`; the end refers to them, `(tds1-a |- tds1-b)`
+  for the bottom left corner, `($(tds1-a)!0.5!(tds1-b)$)` for the centre. TikZ knows a coordinate only once its shape
+  is drawn, so a pinned shape is kept after the shapes it is pinned to in the drawing order, and on no reveal step
+  they are not drawn on. Deleting a shape frees the ends pinned to it where they were; a shape cannot be pinned to one
+  that is (through others) pinned to it. Pinning to words takes second place: a shape's point near the end wins. The
+  pin button, Ctrl and Shift work as for words. A rectangle's or ellipse's own handles pin only to words.
 - **Drawing order:** later shapes lie on top of earlier ones. Move the selected shape with the order button: Bring
   forward (PgUp) or Send backward (PgDn) one step at a time, Bring to front (Shift+PgUp) or Send to back
   (Shift+PgDn).
@@ -99,8 +109,9 @@ of the block is changed beyond recognition, the plugin leaves the slide alone an
 Everything but `overlay.py` (the Qt overlay) is pure Python: `model.py` (shapes, styles, the drawing order),
 `geometry.py` (mm and pixels, snapping, hits and handles), `tips.py` (the arrow tips' outlines at TikZ's sizes),
 `tikz_write.py` and `tikz_read.py` (one TikZ line per shape, both ways), `source_block.py` (finding, inserting,
-rewriting and removing the block in a slide's text) and `pins.py` (wrapping and unwrapping words, where a node is on
-the page from SlideMage's page words, the reveal step a word passes on).
+rewriting and removing the block in a slide's text), `pins.py` (wrapping and unwrapping words, where a node is on
+the page from SlideMage's page words, the reveal step a word passes on) and `spots.py` (ends pinned to other shapes'
+points: the points, names, and keeping the drawing valid TikZ).
 
 ### Tests
 
@@ -117,6 +128,8 @@ PYTHONPATH=<SlideMage>/src:. QT_QPA_PLATFORM=offscreen python -m pytest -q
   menus.
 - `test_pins.py`: ends on named nodes written and read, words wrapped and unwrapped, their place on the page and
   their reveal step, and an end pinned and unpinned by dragging.
+- `test_spots.py`: ends on other shapes' points written and read, the drawing kept valid (order, freed ends, names,
+  steps), and pinning by dragging.
 - `test_smoke.py`, `test_in_slidemage.py`: SlideMage's own loader, a real Preview pane and the real host; a drag
   lands in the slide file.
 - `test_compile.py`: the block through real LuaLaTeX, by SlideMage's own preview render (skipped without latexmk

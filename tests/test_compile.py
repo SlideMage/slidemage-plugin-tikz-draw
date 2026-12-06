@@ -265,3 +265,26 @@ def test_a_block_arrow_pinned_to_a_word_points_at_it(render):
         assert costs[1] * MM < tip[1] <= costs[3] * MM + 0.5                             # at its foot
         for corner in BlockArrow(20, 90, *tip, 6, 14, 7).corners:
             assert min(math.hypot(x - corner[0], y - corner[1]) for x, y in points) < 0.4, (before, corner)
+
+
+def test_ends_pinned_to_points_of_other_shapes_land_on_them(render):
+    """A line from the rectangle's bottom middle, a filled block arrow from the rectangle's right middle to the
+    ellipse's left middle, and a line from the first line's middle: each end sits on the point the editor shows."""
+    from tikz_draw.model import BlockArrow, Spot
+    drawing = Drawing((Rect(20, 30, 60, 50, name="tds1"), Ellipse(100, 40, 10, 6, name="tds2"),
+                       Arrow(0, 0, 80, 70, pin1=Spot("tds1", "m", "b"), name="tds3"),
+                       BlockArrow(0, 0, 0, 0, 4, 10, 6, Style(fill="c_custom_red"), pin1=Spot("tds1", "b", "m"),
+                                  pin2=Spot("tds2", "a", "m")),
+                       Arrow(0, 0, 60, 80, pin1=Spot("tds3", "m", "m"))))
+    (drawings, _), = render(with_drawing(SLIDE, drawing))
+    red = [d for d in drawings if (d.get("color") and near(d["color"], RED)) or (d.get("fill") and near(d["fill"], RED))]
+    segments = [((a.x * MM, a.y * MM), (b.x * MM, b.y * MM)) for d in red for kind, a, b, *_ in d["items"] if kind == "l"]
+
+    def has(p, q):
+        return any(max(math.dist(p, s), math.dist(q, e)) < 0.3 or max(math.dist(p, e), math.dist(q, s)) < 0.3
+                   for s, e in segments)
+    assert has((40, 50), (80, 70))                  # from the rectangle's bottom middle
+    assert has((60, 60), (60, 80))                  # from the first line's middle
+    points = [p for s in segments for p in s]
+    for corner in BlockArrow(60, 40, 90, 40, 4, 10, 6).corners:           # between the rectangle and the ellipse
+        assert min(math.dist(corner, p) for p in points) < 0.3, corner
