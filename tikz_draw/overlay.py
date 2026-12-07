@@ -335,7 +335,10 @@ class DrawOverlay(QWidget):
         self.rendered: Drawing | None = None
         self.error = ""
         self.tool = "select"
-        self.selected: int | None = None
+        self._selected: int | None = None       # the shape with handles; `selected` (setting it drops `also`)
+        self.also: set[int] = set()             # the other selected shapes (Shift-click, a frame dragged around them)
+        self.band: QRectF | None = None         # the frame being dragged, in px
+        self.group_preview: dict = {}           # {index: shape} while several shapes are dragged
         self.drag: tuple | None = None          # (what, ...) while the mouse button is down
         self.preview = None                     # (index or None, shape) while dragging
         self.hover_word = None                  # the page word under a dragged arrow end (PageWord), to pin it to
@@ -870,6 +873,53 @@ class DrawOverlay(QWidget):
             return True
         return False
 
+    @property
+    def selected(self) -> int | None:
+        """The index of the selected shape (the one with handles); setting it selects only that one."""
+        return self._selected
+
+    @selected.setter
+    def selected(self, index: int | None) -> None:
+        self._selected = index
+        self.also = set()
+
+    def selection(self) -> list[int]:
+        """Every selected shape's index: the one with handles first, then the others in drawing order."""
+        found = ([] if self._selected is None else [self._selected]) + sorted(self.also - {self._selected})
+        return [i for i in found if i < len(self.drawing.items) and is_shape(self.drawing.items[i])]
+
+    def select_more(self, indices, toggle: bool = False) -> None:
+        """Add the shapes at `indices` to the selection (`toggle`: one already in it leaves it)."""
+        chosen = set(self.selection())
+        for index in indices:
+            if toggle and index in chosen:
+                chosen.discard(index)
+            else:
+                chosen.add(index)
+        primary = self._selected if self._selected in chosen else (max(chosen) if chosen else None)
+        self._selected, self.also = primary, chosen - {primary}
+        self._sync_palette()
+        self.update()
+
+    def _commit_all(self, change, before=None) -> bool:
+        """Commit `change(shape) -> shape` for every selected shape (`before(drawing)` first), keeping the selection."""
+        indices = self.selection()
+        if not indices:
+            return False
+        primary, others = self._selected, set(self.also)
+
+        def apply(drawing):
+            if before is not None:
+                drawing = before(drawing)
+            for i in indices:
+                if i < len(drawing.items) and is_shape(drawing.items[i]):
+                    drawing = drawing.with_item(i, change(drawing.items[i]))
+            return drawing
+        done = self.commit(apply, lambda d: primary)
+        if done:
+            self.also = {i for i in others if i < len(self.drawing.items)}
+        return done
+
     def selected_shape(self):
         if self.selected is None or self.selected >= len(self.drawing.items):
             return None
@@ -996,10 +1046,8 @@ class DrawOverlay(QWidget):
         return True
 
     def _restyle(self, change) -> None:
-        index = self.selected
-        if index is not None and self.selected_shape() is not None:
-            self.commit(lambda d: d.with_item(index, change(d.items[index])) if index < len(d.items) else d,
-                        lambda d: index)
+        """Apply `change(shape) -> shape` to every selected shape, as one edit."""
+        self._commit_all(change)
 
     def set_color(self, name: str, custom: bool = False) -> None:
         if custom:
@@ -1007,24 +1055,15 @@ class DrawOverlay(QWidget):
             name = with_custom_color(Drawing(), rgb)[1]
         color = None if name == DEFAULT_COLOR else name
         self.style = replace(self.style, color=color)
-        index = self.selected
-        if index is None or self.selected_shape() is None:
-            return
-
-        def change(drawing):
-            if custom:
-                drawing = with_custom_color(drawing, rgb)[0]
-            if index >= len(drawing.items):
-                return drawing
-            shape = drawing.items[index]
-            return drawing.with_item(index, replace(shape, style=replace(shape.style, color=color)))
-        self.commit(change, lambda d: index)
+        self._commit_all(lambda shape: replace(shape, style=replace(shape.style, color=color)),
+                         (lambda d: with_custom_color(d, rgb)[0]) if custom else None)
 
     def _restyle_kinds(self, kinds: tuple, **changes) -> None:
-        """Change the style of new shapes and, if it is of `kinds`, of the selected one."""
+        """Change the style of new shapes and of the selected ones of `kinds`."""
         self.style = replace(self.style, **changes)
-        if isinstance(self.selected_shape(), kinds):
-            self._restyle(lambda shape: replace(shape, style=replace(shape.style, **changes)))
+        if any(isinstance(self.drawing.items[i], kinds) for i in self.selection()):
+            self._restyle(lambda shape: replace(shape, style=replace(shape.style, **changes))
+                          if isinstance(shape, kinds) else shape)
         else:
             self._sync_palette()
 
@@ -1059,7 +1098,8 @@ class DrawOverlay(QWidget):
         """The line style of the selected shape (and the shapes drawn from now on): None solid, else one of DASHES."""
         self.style = replace(self.style, dash=dash)
         if self.selected_shape() is not None:
-            self._restyle(lambda shape: replace(shape, style=replace(shape.style, dash=dash)))
+            self._restyle(lambda shape: shape if isinstance(shape, TextNote)
+                          else replace(shape, style=replace(shape.style, dash=dash)))
         else:
             self._sync_palette()
 
@@ -1166,7 +1206,8 @@ class DrawOverlay(QWidget):
     def set_thickness(self, thickness: str) -> None:
         value = None if thickness == DEFAULT_THICKNESS else thickness
         self.style = replace(self.style, thickness=value)
-        self._restyle(lambda shape: replace(shape, style=replace(shape.style, thickness=value)))
+        self._restyle(lambda shape: shape if isinstance(shape, TextNote)
+                      else replace(shape, style=replace(shape.style, thickness=value)))
 
     def set_tip(self, start: str | None = None, end: str | None = None) -> None:
         """Give the selected line (and the lines drawn from now on) the tip `start` at its start and/or `end` at its
@@ -1267,17 +1308,29 @@ class DrawOverlay(QWidget):
         self._restyle(lambda shape: replace(shape, reveal=reveal_for(steps, count, shape.reveal)))
 
     def delete_selected(self) -> None:
-        index = self.selected
-        if index is not None and self.selected_shape() is not None:
-            self.selected = None
-            self.commit(lambda d: d.without(index) if index < len(d.items) else d)
+        indices = self.selection()
+        if not indices:
+            return
+        self.selected = None
+
+        def change(drawing):
+            for index in sorted(indices, reverse=True):
+                if index < len(drawing.items):
+                    drawing = drawing.without(index)
+            return drawing
+        self.commit(change)
 
     def copy_selected(self) -> bool:
-        """Put the selected shape on the clipboard as its TikZ line; False without one."""
-        shape = self.selected_shape()
-        if shape is None:
+        """Put the selected shapes on the clipboard as their TikZ lines, in drawing order; False without one."""
+        indices = sorted(self.selection())
+        if not indices:
             return False
-        text = clipboard_text(shape, self.drawing)
+        parts = [clipboard_text(self.drawing.items[i], self.drawing) for i in indices]
+        lines = []
+        for line in "\n".join(parts).splitlines():
+            if line not in lines or not line.startswith("\\definecolor"):
+                lines.append(line)
+        text = "\n".join(lines)
         QGuiApplication.clipboard().setText(text)
         DrawOverlay.copied = (text, self.page.slide if self.page is not None else None)
         return True
@@ -1299,7 +1352,13 @@ class DrawOverlay(QWidget):
             return
         keep = DrawOverlay.copied == (text, self.page.slide)
         self.set_tool("select")
-        self.commit(lambda d: pasted(d, shapes, colors, keep), lambda d: len(d.items) - 1)
+        before = []
+
+        def change(drawing):
+            before.append(len(drawing.items))
+            return pasted(drawing, shapes, colors, keep)
+        if self.commit(change, lambda d: len(d.items) - 1) and len(shapes) > 1:     # all of them stay selected
+            self.select_more(i for i in range(before[-1], len(self.drawing.items)) if is_shape(self.drawing.items[i]))
 
     def straighten(self) -> None:
         """Make the selected bent line straight."""
@@ -1444,10 +1503,7 @@ class DrawOverlay(QWidget):
         self.context_menu().exec(event.globalPos())
 
     def nudge(self, dx: float, dy: float) -> None:
-        index = self.selected
-        if index is not None and self.selected_shape() is not None:
-            self.commit(lambda d: d.with_item(index, g.moved(d.items[index], dx, dy)) if index < len(d.items) else d,
-                        lambda d: index)
+        self._commit_all(lambda shape: g.moved(shape, dx, dy))
 
     # -- mouse and keys --------------------------------------------------------------------------------------------
 
@@ -1474,13 +1530,27 @@ class DrawOverlay(QWidget):
             shape = self.selected_shape()
             shape = self.resolved(shape) if shape is not None else None
             handle = g.handle_at(shape, x, y, tolerance) if shape is not None else None
+            shift = bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier)
             if handle is not None:
                 self.drag = ("handle", self.selected, handle, shape)
             else:
                 visible = self.shown_shapes(self.page.step if self.page else None)
                 index = g.topmost(visible, x, y, tolerance)
-                self.selected = index
-                self.drag = ("move", index, (x, y), dict(visible)[index]) if index is not None else None
+                chosen = self.selection()
+                if shift and index is not None:         # Shift-click: in or out of the selection
+                    self.select_more([index], toggle=True)
+                    self.drag = None
+                elif index is None:                     # on the page: drag a frame around shapes to select them
+                    if not shift:
+                        self.selected = None
+                    self.drag = ("band", (x, y), shift)
+                elif index in chosen and len(chosen) > 1:     # one of several: they move together
+                    self._selected, self.also = index, set(chosen) - {index}
+                    shown = {i: self.resolved(self.drawing.items[i]) for i in chosen}
+                    self.drag = ("group", (x, y), {i: s for i, s in shown.items() if s is not None})
+                else:
+                    self.selected = index
+                    self.drag = ("move", index, (x, y), dict(visible)[index])
             self._sync_palette()
         else:
             if self.tool == "text":         # text goes where the click is, once it is typed
@@ -1551,14 +1621,98 @@ class DrawOverlay(QWidget):
         page = self.page_map()
         return page is not None and math.hypot(x - self.press[0], y - self.press[1]) * page.px_per_mm < CLICK_PX
 
+    def _group_moved(self, event) -> dict:
+        """{index: shape} of the selected shapes dragged together so far. Pins to words come off, as when one shape
+        moves; an end pinned to another shape that moves along stays pinned."""
+        point = self._mm(event)
+        (x0, y0), shapes = self.drag[1], self.drag[2]
+        if point is None:
+            return dict(shapes)
+        dx, dy = point[0] - x0, point[1] - y0
+        if not event.modifiers() & Qt.KeyboardModifier.AltModifier:
+            dx, dy = g.snap(dx), g.snap(dy)
+        names = {s.name for s in shapes.values() if getattr(s, "name", None)}
+        moved = {}
+        for index, shape in shapes.items():
+            done = g.moved(shape, dx, dy)
+            if isinstance(shape, (Arrow, BlockArrow)):
+                keep = {key: pin for key, pin in (("pin1", shape.pin1), ("pin2", shape.pin2))
+                        if isinstance(pin, Spot) and pin.name in names}
+                done = replace(done, **keep)
+            moved[index] = done
+        return moved
+
+    def _band_rect(self, event) -> QRectF | None:
+        page = self.page_map()
+        if page is None:
+            return None
+        start = QPointF(*page.to_px(*self.drag[1]))
+        return QRectF(start, event.position()).normalized()
+
     def mouseMoveEvent(self, event) -> None:
+        if self.drag is not None and self.drag[0] == "band":
+            self.band = self._band_rect(event)
+            self.update()
+            return
+        if self.drag is not None and self.drag[0] == "group":
+            point = self._mm(event)
+            if point is not None and not self._is_click(*point):
+                self.group_preview = self._group_moved(event)
+            self.update()
+            return
         if self.drag is not None:
             self.pointer = event.position()
             self.preview = self._dragged(event)
             self.update()
 
+    def _release_band(self, event, add: bool) -> None:
+        """Select the shapes the frame holds whole (with Shift: as well as those selected)."""
+        rect, page = self._band_rect(event), self.page_map()
+        self.band = None
+        if rect is None or page is None:
+            return
+        left, top = page.to_mm(rect.left(), rect.top())
+        right, bottom = page.to_mm(rect.right(), rect.bottom())
+        inside = [i for i, s in self.shown_shapes(self.page.step if self.page else None)
+                  if (shown := self.resolved(s)) is not None and left <= shown.box[0] and top <= shown.box[1]
+                  and shown.box[2] <= right and shown.box[3] <= bottom]
+        if not add:
+            self.selected = None
+        if inside:
+            self.select_more(inside)
+        self._sync_palette()
+        self.update()
+
+    def _release_group(self, event) -> None:
+        point = self._mm(event)
+        if point is None or self._is_click(*point):     # a click on one of several selects only that one
+            self.selected = self._selected
+            self.group_preview = {}
+            self._sync_palette()
+            self.update()
+            return
+        moved, self.group_preview = self._group_moved(event), {}
+        originals = {i: self.drawing.items[i] for i in moved}
+        primary, others = self._selected, set(self.also)
+
+        def change(drawing):
+            for index, shape in moved.items():
+                if index < len(drawing.items) and drawing.items[index] == originals[index]:
+                    drawing = drawing.with_item(index, shape)
+            return drawing
+        if self.commit(change, lambda d: primary):
+            self.also = {i for i in others if i < len(self.drawing.items)}
+        self.update()
+
     def mouseReleaseEvent(self, event) -> None:
         if self.drag is None or event.button() != Qt.MouseButton.LeftButton:
+            return
+        if self.drag[0] in ("band", "group"):
+            if self.drag[0] == "band":
+                self._release_band(event, self.drag[2])
+            else:
+                self._release_group(event)
+            self.drag = None
             return
         result, drag = self._dragged(event), self.drag
         word, self.hover_word = self.hover_word, None
@@ -1621,6 +1775,11 @@ class DrawOverlay(QWidget):
         if event.matches(QKeySequence.StandardKey.Paste):
             self.paste()
             return
+        if event.matches(QKeySequence.StandardKey.SelectAll):
+            self.set_tool("select")
+            self.selected = None
+            self.select_more([i for i, _ in self.shown_shapes(self.page.step if self.page else None)])
+            return
         for tool, _, _, shortcut in TOOLS:
             if key == shortcut and not mods & ~Qt.KeyboardModifier.ShiftModifier:
                 self.set_tool(tool)
@@ -1656,7 +1815,7 @@ class DrawOverlay(QWidget):
         step = self.page.step
         dragged = self.preview[0] if self.preview is not None else None
         for index, shape in self.drawing.shapes:
-            if index == dragged:
+            if index == dragged or index in self.group_preview:
                 continue
             later = step is not None and shape.reveal is not None and not shape.reveal.shows(step)
             if self._shown_by_image(shape) and not later:
@@ -1672,11 +1831,36 @@ class DrawOverlay(QWidget):
             self._paint_hint(painter, self.pointer, PIN_WAIT_TIP)
         if self.preview is not None:
             self._paint_shape(painter, page, self.preview[1], 230)
-        shape = self.preview[1] if self.preview is not None and self.preview[0] == self.selected else self.selected_shape()
+        for moved in self.group_preview.values():
+            self._paint_shape(painter, page, moved, 230)
+        if self.tool == "select":           # the other selected shapes: a dashed frame each
+            for index in self.selection():
+                if index == self.selected:
+                    continue
+                shown = self.group_preview.get(index) or self.resolved(self.drawing.items[index])
+                if shown is not None:
+                    self._paint_frame(painter, page, shown)
+        shape = self.preview[1] if self.preview is not None and self.preview[0] == self.selected else \
+            self.group_preview.get(self.selected) or self.selected_shape()
         shape = self.resolved(shape) if shape is not None else None
         if shape is not None and self.tool == "select":
             self._paint_handles(painter, page, shape)
+        if self.band is not None:
+            color = QColor(self.host.theme().selection)
+            painter.setPen(QPen(color, 1, Qt.PenStyle.DashLine))
+            color.setAlpha(30)
+            painter.setBrush(color)
+            painter.drawRect(self.band)
         painter.end()
+
+    def _paint_frame(self, painter: QPainter, page: g.PageMap, shape) -> None:
+        """A dashed frame around a selected shape that is not the one with handles."""
+        left, top, right, bottom = shape.box
+        x1, y1 = page.to_px(left, top)
+        x2, y2 = page.to_px(right, bottom)
+        painter.setPen(QPen(QColor(self.host.theme().selection), 1, Qt.PenStyle.DashLine))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawRect(QRectF(x1 - 3, y1 - 3, x2 - x1 + 6, y2 - y1 + 6))
 
     def _paint_shape(self, painter: QPainter, page: g.PageMap, shape, alpha: int) -> None:
         theme = self.host.theme()
