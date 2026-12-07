@@ -310,3 +310,69 @@ def constrained(x1: float, y1: float, x2: float, y2: float, kind: type) -> tuple
         return x1 + length * math.cos(angle), y1 + length * math.sin(angle)
     side = max(abs(dx), abs(dy))
     return x1 + math.copysign(side, dx or 1), y1 + math.copysign(side, dy or 1)
+
+
+# -- lining shapes up ---------------------------------------------------------------------------------------------
+
+GUIDE_PX = 6                # an edge or middle this close (in screen pixels) to another shape's snaps to it
+ALIGNS = ("left", "center", "right", "top", "middle", "bottom")
+
+Box = tuple[float, float, float, float]
+
+
+def _marks(box: Box, axis: int) -> tuple[float, float, float]:
+    """A box's start, middle and end along `axis` (0: x, 1: y)."""
+    start, end = box[axis], box[axis + 2]
+    return start, (start + end) / 2, end
+
+
+def guided(box: Box, others: list[Box], tolerance: float) -> tuple[float, float, list[tuple[str, float]]]:
+    """(dx, dy, guides): the shift that lines the dragged `box`'s edges or middle up with those of one of `others`
+    where one is within `tolerance` mm, per axis, and the lines ("x" or "y", mm) it lines up on."""
+    shift, guides = [0.0, 0.0], []
+    for axis, name in ((0, "x"), (1, "y")):
+        best = None
+        for other in others:
+            for mine in _marks(box, axis):
+                for theirs in _marks(other, axis):
+                    gap = theirs - mine
+                    if abs(gap) <= tolerance and (best is None or abs(gap) < abs(best)):
+                        best = gap
+        if best is not None:
+            shift[axis] = best
+            moved = [m + best for m in _marks(box, axis)]
+            lines = {round(t, 6) for other in others for t in _marks(other, axis)
+                     if any(abs(t - m) < 1e-6 for m in moved)}
+            guides += [(name, value) for value in sorted(lines)]
+    return shift[0], shift[1], guides
+
+
+def aligned(boxes: dict[int, Box], how: str) -> dict[int, tuple[float, float]]:
+    """{index: (dx, dy)} that lines the boxes up on the left, center or right (of all of them together), or the top,
+    middle or bottom."""
+    axis = 0 if how in ("left", "center", "right") else 1
+    which = {"left": 0, "top": 0, "center": 1, "middle": 1, "right": 2, "bottom": 2}[how]
+    starts = [b[axis] for b in boxes.values()]
+    ends = [b[axis + 2] for b in boxes.values()]
+    target = (min(starts), (min(starts) + max(ends)) / 2, max(ends))[which]
+    shifts = {}
+    for index, box in boxes.items():
+        delta = target - _marks(box, axis)[which]
+        shifts[index] = (delta, 0.0) if axis == 0 else (0.0, delta)
+    return shifts
+
+
+def distributed(boxes: dict[int, Box], axis: int) -> dict[int, tuple[float, float]]:
+    """{index: (dx, dy)} that spaces the boxes evenly along `axis` (0: across, 1: down): the outermost two stay, the
+    gaps between neighbors become equal."""
+    order = sorted(boxes, key=lambda i: _marks(boxes[i], axis)[1])
+    first, last = boxes[order[0]], boxes[order[-1]]
+    sizes = sum(boxes[i][axis + 2] - boxes[i][axis] for i in order)
+    gap = (last[axis + 2] - first[axis] - sizes) / max(1, len(order) - 1)
+    shifts, at = {}, first[axis]
+    for index in order:
+        box = boxes[index]
+        delta = at - box[axis] if index not in (order[0], order[-1]) else 0.0
+        shifts[index] = (delta, 0.0) if axis == 0 else (0.0, delta)
+        at += box[axis + 2] - box[axis] + gap
+    return shifts

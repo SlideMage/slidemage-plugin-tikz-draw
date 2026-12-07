@@ -81,6 +81,7 @@ PIN_OFF_TIP = ("Pinning to words is off (P): line ends are placed freely. Hold C
                "word")
 CLICK_MM = 1.0      # a drag shorter than this is a click: a shape of the default size
 CLICK_PX = 4        # a select or handle drag shorter than this (pixels) is a click: nothing moves
+GUIDE_COLOR = "#e0389a"     # alignment guides while dragging: a magenta that stands out from the slide
 DEFAULT_SIZE = (30.0, 15.0)
 ARROW_LENGTH = 20.0
 # The drawing order: (where, menu label, key, with Shift). Later shapes are drawn on top.
@@ -180,6 +181,12 @@ def read_clipboard(text: str) -> tuple[list, list[tuple[str, str]]]:
             if is_shape(item):
                 shapes.append(item)
     return shapes, colors
+
+
+def guide_box(shape) -> tuple[float, float, float, float]:
+    """The box whose edges and middle line up with others while dragging: a text's point only (its box is a guess
+    at what LaTeX sets)."""
+    return (shape.x, shape.y, shape.x, shape.y) if isinstance(shape, TextNote) else shape.box
 
 
 def pasted(drawing: Drawing, shapes: list, colors: list[tuple[str, str]], keep_reveal: bool) -> Drawing:
@@ -339,6 +346,7 @@ class DrawOverlay(QWidget):
         self.also: set[int] = set()             # the other selected shapes (Shift-click, a frame dragged around them)
         self.band: QRectF | None = None         # the frame being dragged, in px
         self.group_preview: dict = {}           # {index: shape} while several shapes are dragged
+        self.guides: list[tuple[str, float]] = []      # alignment guides while dragging: ("x" or "y", mm)
         self.drag: tuple | None = None          # (what, ...) while the mouse button is down
         self.preview = None                     # (index or None, shape) while dragging
         self.hover_word = None                  # the page word under a dragged arrow end (PageWord), to pin it to
@@ -1360,6 +1368,72 @@ class DrawOverlay(QWidget):
         if self.commit(change, lambda d: len(d.items) - 1) and len(shapes) > 1:     # all of them stay selected
             self.select_more(i for i in range(before[-1], len(self.drawing.items)) if is_shape(self.drawing.items[i]))
 
+    def lined_up(self) -> dict:
+        """{index: box} of the selected shapes that Align and Distribute move: not those with a pinned end or side,
+        which stay where their pins put them."""
+        found = {}
+        for index in self.selection():
+            shape = self.drawing.items[index]
+            if isinstance(shape, (Arrow, BlockArrow)) and (shape.pin1 is not None or shape.pin2 is not None):
+                continue
+            if isinstance(shape, (Rect, Ellipse)) and any(shape.side_pins):
+                continue
+            shown = self.resolved(shape)
+            if shown is not None:
+                found[index] = guide_box(shown)
+        return found
+
+    def _shift_each(self, shifts: dict) -> None:
+        """Move each shape by its own (dx, dy), as one edit, keeping the selection."""
+        shifts = {i: d for i, d in shifts.items() if abs(d[0]) > 1e-9 or abs(d[1]) > 1e-9}
+        if not shifts:
+            return
+        originals = {i: self.drawing.items[i] for i in shifts}
+        primary, others = self._selected, set(self.also)
+
+        def change(drawing):
+            for index, (dx, dy) in shifts.items():
+                if index < len(drawing.items) and drawing.items[index] == originals[index]:
+                    drawing = drawing.with_item(index, g.moved(drawing.items[index], dx, dy))
+            return drawing
+        if self.commit(change, lambda d: primary):
+            self.also = {i for i in others if i < len(self.drawing.items)}
+        self.update()
+
+    def align(self, how: str) -> None:
+        """Line the selected shapes up: "left", "center", "right" (of all of them together), "top", "middle",
+        "bottom"."""
+        boxes = self.lined_up()
+        if len(boxes) > 1:
+            self._shift_each(g.aligned(boxes, how))
+
+    def distribute(self, axis: int) -> None:
+        """Space the selected shapes evenly across (0) or down (1); the outermost two stay."""
+        boxes = self.lined_up()
+        if len(boxes) > 2:
+            self._shift_each(g.distributed(boxes, axis))
+
+    def align_menu(self) -> QMenu:
+        """Align and distribute the selected shapes."""
+        menu = self._menu()
+        count = len(self.lined_up())
+        tips = {"left": "Left edges on the leftmost one's", "center": "Middles on the middle of them all, across",
+                "right": "Right edges on the rightmost one's", "top": "Top edges on the topmost one's",
+                "middle": "Middles on the middle of them all, down", "bottom": "Bottom edges on the lowest one's"}
+        for how in g.ALIGNS:
+            action = menu.addAction(f"Align {how}", lambda how=how: self.align(how))
+            action.setToolTip(tips[how] + " (shapes with a pinned end or side stay)")
+            action.setEnabled(count > 1)
+            if how == "right":
+                menu.addSeparator()
+        menu.addSeparator()
+        for axis, label, tip in ((0, "Distribute horizontally", "Equal gaps across; the leftmost and rightmost stay"),
+                                 (1, "Distribute vertically", "Equal gaps down; the topmost and lowest stay")):
+            action = menu.addAction(label, lambda axis=axis: self.distribute(axis))
+            action.setToolTip(tip)
+            action.setEnabled(count > 2)
+        return menu
+
     def straighten(self) -> None:
         """Make the selected bent line straight."""
         self._restyle(lambda shape: replace(shape, bend=0.0, looseness=1.0) if isinstance(shape, Arrow) else shape)
@@ -1380,6 +1454,10 @@ class DrawOverlay(QWidget):
             menu.addSeparator()
             for action in self.layer_menu().actions():
                 menu.addAction(action)
+        if selected and len(self.selection()) > 1:
+            sub = self.align_menu()
+            sub.setTitle("Align and distribute")
+            menu.addMenu(sub)
         shape = self.selected_shape() if selected else None
         if shape is not None:       # what this shape can carry, as the palette sets it
             menu.addSeparator()
@@ -1609,7 +1687,22 @@ class DrawOverlay(QWidget):
         dx, dy = x - x0, y - y0
         if not free:
             dx, dy = g.snap(dx), g.snap(dy)
+            gx, gy = self._guide(guide_box(shape), dx, dy, {index})
+            dx, dy = dx + gx, dy + gy
         return index, g.moved(shape, dx, dy)
+
+    def _guide(self, box, dx: float, dy: float, skip: set) -> tuple[float, float]:
+        """The extra shift that lines `box` moved by (dx, dy) up with another shape's edge or middle, or the page's,
+        when one is close; sets the guides to paint."""
+        page = self.page_map()
+        if page is None:
+            self.guides = []
+            return 0.0, 0.0
+        width, height = page.size_mm
+        others = [guide_box(shown) for i, shown in self.shown_shapes(self.page.step if self.page else None) if i not in skip]
+        moved = (box[0] + dx, box[1] + dy, box[2] + dx, box[3] + dy)
+        gx, gy, self.guides = g.guided(moved, others + [(0.0, 0.0, width, height)], g.GUIDE_PX / page.px_per_mm)
+        return gx, gy
 
     def toggle_pinning(self) -> None:
         """Turn pinning line ends to words off or on (the pin button, P)."""
@@ -1631,6 +1724,10 @@ class DrawOverlay(QWidget):
         dx, dy = point[0] - x0, point[1] - y0
         if not event.modifiers() & Qt.KeyboardModifier.AltModifier:
             dx, dy = g.snap(dx), g.snap(dy)
+            boxes = [guide_box(s) for s in shapes.values()]
+            union = (min(b[0] for b in boxes), min(b[1] for b in boxes), max(b[2] for b in boxes), max(b[3] for b in boxes))
+            gx, gy = self._guide(union, dx, dy, set(shapes))
+            dx, dy = dx + gx, dy + gy
         names = {s.name for s in shapes.values() if getattr(s, "name", None)}
         moved = {}
         for index, shape in shapes.items():
@@ -1707,6 +1804,11 @@ class DrawOverlay(QWidget):
     def mouseReleaseEvent(self, event) -> None:
         if self.drag is None or event.button() != Qt.MouseButton.LeftButton:
             return
+        self._release(event)
+        self.guides = []
+        self.update()
+
+    def _release(self, event) -> None:
         if self.drag[0] in ("band", "group"):
             if self.drag[0] == "band":
                 self._release_band(event, self.drag[2])
@@ -1845,6 +1947,13 @@ class DrawOverlay(QWidget):
         shape = self.resolved(shape) if shape is not None else None
         if shape is not None and self.tool == "select":
             self._paint_handles(painter, page, shape)
+        if self.guides:
+            painter.setPen(QPen(QColor(GUIDE_COLOR), 1, Qt.PenStyle.DashLine))
+            width, height = page.size_mm
+            for axis, value in self.guides:
+                start = page.to_px(value, 0) if axis == "x" else page.to_px(0, value)
+                end = page.to_px(value, height) if axis == "x" else page.to_px(width, value)
+                painter.drawLine(QPointF(*start), QPointF(*end))
         if self.band is not None:
             color = QColor(self.host.theme().selection)
             painter.setPen(QPen(color, 1, Qt.PenStyle.DashLine))

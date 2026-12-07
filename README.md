@@ -13,6 +13,11 @@ millimeters from the page's top-left corner, which you can edit by hand; the nex
   all. Drag one of them to move them all (a line pinned to a box that moves along stays pinned); the arrow keys,
   Delete, copy and cut, and the color, thickness, line style and fill menus act on all of them; a click on one
   selects only that one. A pasted group stays selected.
+- **Line up** shapes: while you drag a shape (or several), an edge or middle that comes within a few pixels of
+  another shape's edge or middle, or the page's, snaps onto it and a magenta guide shows it (Alt drags freely; a
+  text lines up by its point). With several shapes selected, Align and distribute in the right-click menu lines
+  them up on the left, center, right, top, middle or bottom, or spaces three or more evenly across or down (the
+  outermost two stay). Shapes with a pinned end or side stay where their pins put them.
 - **Text** on its own: pick Text (T) and click where it goes, type it, and it is written as
   `\node[align=center] at (x,y) {...}`, centered there; its color comes from the color menu, and it has a size and
   a line spacing like a shape's text. Drag it to move it; empty its text to remove it.
