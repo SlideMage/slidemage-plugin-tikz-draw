@@ -20,6 +20,10 @@ top; `tools/readme_images.py` makes it again.
   all. Drag one of them to move them all (a line pinned to a box that moves along stays pinned); the arrow keys,
   Delete, copy and cut, and the color, thickness, line style and fill menus act on all of them; a click on one
   selects only that one. A pasted group stays selected.
+  Several selected shapes have one frame around them: drag its corner or side handles to resize them together (from
+  the opposite corner or side; Shift keeps the proportions), or its round handle to turn them together about the
+  frame's middle (Shift: in steps of 15°). Lines turn and stretch by their ends; text keeps its size; lines pinned
+  between the shapes stay pinned.
 - **Line up** shapes: while you drag a shape (or several), an edge or middle that comes within a few pixels of
   another shape's edge or middle, or the page's, snaps onto it and a magenta guide shows it (Alt drags freely; a
   text lines up by its point). With several shapes selected, Align and distribute in the right-click menu lines

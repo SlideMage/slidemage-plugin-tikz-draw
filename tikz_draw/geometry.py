@@ -365,6 +365,76 @@ def moved(shape: Shape, dx: float, dy: float) -> Shape:
     return replace(shape, x1=shape.x1 + dx, y1=shape.y1 + dy, x2=shape.x2 + dx, y2=shape.y2 + dy)
 
 
+# -- several shapes together ----------------------------------------------------------------------------------------
+
+def framed(shapes) -> Box:
+    """The frame around all the shapes cover (mm): their outer boxes together."""
+    boxes = [outer_box(s) for s in shapes]
+    return min(b[0] for b in boxes), min(b[1] for b in boxes), max(b[2] for b in boxes), max(b[3] for b in boxes)
+
+
+def framed_to(frame: Box, handle: str, x: float, y: float, keep_shape: bool = False) -> Box:
+    """The frame with its `handle` dragged to the point (mm); the opposite side or corner stays. It does not turn
+    over, and is kept at least MIN_SIZE_MM. With `keep_shape`, a corner keeps the frame's proportions."""
+    left, top, right, bottom = frame
+    sides = [left, top, right, bottom]
+    for k in HANDLE_SIDES[handle]:
+        value = x if k % 2 == 0 else y
+        opposite = sides[(k + 2) % 4]
+        sides[k] = min(value, opposite - MIN_SIZE_MM) if k < 2 else max(value, opposite + MIN_SIZE_MM)
+    if keep_shape and len(handle) == 2:
+        w, h = right - left, bottom - top
+        scale = max((sides[2] - sides[0]) / w if w else 1, (sides[3] - sides[1]) / h if h else 1)
+        if "w" in handle:
+            sides[0] = right - w * scale
+        else:
+            sides[2] = left + w * scale
+        if "n" in handle:
+            sides[1] = bottom - h * scale
+        else:
+            sides[3] = top + h * scale
+    return tuple(sides)
+
+
+def scaled_into(shape: Shape, before: Box, after: Box) -> Shape:
+    """The shape stretched with the frame `before` into `after` (mm): its points go where they lie in the frame,
+    its sizes stretch with it (a turned shape's along its own sides); a text keeps its size. Pins come off."""
+    sx = (after[2] - after[0]) / (before[2] - before[0]) if before[2] > before[0] else 1.0
+    sy = (after[3] - after[1]) / (before[3] - before[1]) if before[3] > before[1] else 1.0
+
+    def at(x: float, y: float) -> tuple[float, float]:
+        return after[0] + (x - before[0]) * sx, after[1] + (y - before[1]) * sy
+    shape = moved(shape, 0, 0)                  # unpinned, as when it moves
+    if isinstance(shape, TextNote):
+        return replace(shape, x=at(shape.x, shape.y)[0], y=at(shape.x, shape.y)[1])
+    if isinstance(shape, (Arrow, BlockArrow)):
+        (x1, y1), (x2, y2) = at(shape.x1, shape.y1), at(shape.x2, shape.y2)
+        shape = replace(shape, x1=x1, y1=y1, x2=x2, y2=y2)
+        if isinstance(shape, BlockArrow):
+            k = math.sqrt(sx * sy)
+            shape = replace(shape, shaft=max(MIN_SIZE_MM, shape.shaft * k), head=max(MIN_SIZE_MM, shape.head * k),
+                            head_length=max(MIN_SIZE_MM, shape.head_length * k))
+        return shape
+    left, top, right, bottom = shape.box
+    cx, cy = at((left + right) / 2, (top + bottom) / 2)
+    c, s = abs(math.cos(math.radians(shape.rotate))), abs(math.sin(math.radians(shape.rotate)))
+    w = (right - left) * math.hypot(sx * c, sy * s)
+    h = (bottom - top) * math.hypot(sx * s, sy * c)
+    return _with_box(shape, cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2)
+
+
+def turned_about(shape: Shape, about: tuple[float, float], angle: float) -> Shape:
+    """The shape turned `angle` degrees (counterclockwise as seen) about the point `about` (mm): its middle goes round
+    the point and it turns as much; a line's or block arrow's ends go round the point. Pins come off."""
+    shape = moved(shape, 0, 0)
+    if isinstance(shape, (Arrow, BlockArrow)):
+        (x1, y1), (x2, y2) = turned((shape.x1, shape.y1), about, angle), turned((shape.x2, shape.y2), about, angle)
+        return replace(shape, x1=x1, y1=y1, x2=x2, y2=y2)
+    middle = center(shape)
+    x, y = turned(middle, about, angle)
+    return replace(moved(shape, x - middle[0], y - middle[1]), rotate=turn_angle(shape.rotate + angle))
+
+
 def snapped(shape: Shape, step: float = SNAP_MM) -> Shape:
     """Every coordinate of the shape snapped to `step`."""
     if isinstance(shape, TextNote):
