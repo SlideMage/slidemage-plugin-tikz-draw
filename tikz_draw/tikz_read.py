@@ -44,7 +44,7 @@ SPOT_MID_RE = re.compile(rf"\(\s*\$\s*\(\s*{SPOT_POINT}\s*\)\s*!\s*0?\.5\s*!\s*\
 ENDS_RE = re.compile(r"(\((?:[^()]|\([^()]*\))*\))\s*(?:--|to\s*\[([^\[\]]*)\])\s*(\((?:[^()]|\([^()]*\))*\))\s*\Z")
 # A text note: "\node[black, align=center, font=\small] at (40,30) {Text};".
 NOTE_RE = re.compile(rf"\\node\s*\[([^\[\]]*)\]\s*at\s*{POINT}\s*\{{(.*)\}}\s*;\s*\Z")
-# A line with a label:"(a) -- node[midway, auto, align=center] {Text} (b)", the connector may be a "to[...]".
+# A line with a label: "(a) -- node[midway, sloped, above, align=center] {Text} (b)", the connector may be a "to[...]".
 LABEL_RE = re.compile(r"(\((?:[^()]|\([^()]*\))*\))\s*(--|to\s*\[[^\[\]]*\])\s*node\s*\[([^\[\]]*)\]\s*\{(.*)\}\s*"
                       r"(\((?:[^()]|\([^()]*\))*\))\s*\Z")
 # A bent line's options: "bend left", "bend right=45", "looseness=1.5".
@@ -394,7 +394,7 @@ def _labeled(opts: list[str], path: str, reveal: Reveal | None, line: str) -> It
     if not isinstance(arrow, Arrow):
         return None
     options = split_options(match.group(3))
-    side = "on" if "fill=c_canvas" in options else "right" if "swap" in options else "left"
+    side = "on" if "fill=c_canvas" in options else "below" if "below" in options else "above"
     found = _text_options(match.group(3))
     found["text_wrap"] = False
     arrow = replace(arrow, text=text, label=side, **found)

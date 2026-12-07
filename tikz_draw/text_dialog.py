@@ -71,7 +71,7 @@ class TextDialog(QDialog):
         for key, label in LABEL_SIDE_LABELS.items():
             self.place.addItem(label, key)
         self.place.setCurrentIndex(max(0, self.place.findData(side)))
-        self.place.setToolTip("Beside the line: left of its direction, above a line drawn left to right")
+        self.place.setToolTip("The label follows the line's slope: above it, below it, or on it")
         if self._note:              # text on its own breaks only at its line breaks
             pass
         elif side is None:

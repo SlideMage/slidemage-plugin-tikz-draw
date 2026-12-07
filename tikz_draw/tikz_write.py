@@ -195,7 +195,7 @@ def connector(arrow: Arrow) -> str:
     return f"to[bend {side}={fmt(abs(arrow.bend))}{loose}]"
 
 
-LABEL_PLACES = {"left": ["auto"], "right": ["auto", "swap"], "on": ["fill=c_canvas"]}
+LABEL_PLACES = {"above": ["sloped", "above"], "below": ["sloped", "below"], "on": ["sloped", "fill=c_canvas"]}
 
 
 def font_option(item: Item) -> str | None:
@@ -206,8 +206,8 @@ def font_option(item: Item) -> str | None:
 
 
 def label_node(arrow: Arrow) -> str:
-    """A line's label, written between its connector and its end: " node[midway, auto, align=center] {Text}" (the
-    other side adds "swap"; on the line, "fill=c_canvas" in place of "auto"); "" without a label."""
+    """A line's label, written between its connector and its end: " node[midway, sloped, above, align=center] {Text}"
+    ("below" below the line; on the line, "fill=c_canvas" in place of "above"); "" without a label."""
     if not arrow.text:
         return ""
     opts = ["midway", *LABEL_PLACES[arrow.label], "align=center"]

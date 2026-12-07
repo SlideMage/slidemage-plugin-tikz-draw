@@ -299,10 +299,10 @@ class Ellipse:
         return self.cx - self.rx, self.cy - self.ry, self.cx + self.rx, self.cy + self.ry
 
 
-# Where a line's label sits: left of the line's direction (TikZ's "auto": above a line drawn left to right), right of
-# it ("auto, swap"), or on the line, over a patch of the slide's background ("fill=c_canvas").
-LABEL_SIDES = ("left", "right", "on")
-LABEL_SIDE_LABELS = {"left": "Beside the line", "right": "On the other side", "on": "On the line"}
+# Where a line's label sits, turned to the line's slope (TikZ's "sloped", never upside down): above the line, below
+# it, or on the line, over a patch of the slide's background ("fill=c_canvas").
+LABEL_SIDES = ("above", "below", "on")
+LABEL_SIDE_LABELS = {"above": "Above the line", "below": "Below the line", "on": "On the line"}
 
 
 # Where on a named node an arrow end may sit: TikZ's compass anchors and "center". An end pinned to a node with no
@@ -396,7 +396,7 @@ class Arrow:
     text_size: str | None = None   # one of TEXT_SIZES (font=\\small), None: the slide's size
     text_wrap: bool = False        # a label never wraps: it breaks only at its line breaks (kept for the text dialog)
     text_spread: float | None = None  # line spacing (\linespread{1.5}), None: the font's own
-    label: str = "left"           # where the label sits: one of LABEL_SIDES
+    label: str = "above"          # where the label sits: one of LABEL_SIDES
 
     def __post_init__(self) -> None:
         for tip in (self.start, self.end):

@@ -33,8 +33,9 @@ top; `tools/readme_images.py` makes it again.
   `\node[align=center] at (x,y) {...}`, centered there; its color comes from the color menu, and it has a size and
   a line spacing like a shape's text. Drag it to move it; empty its text to remove it.
 - **Label** a line: select it and press the Text button or double-click it. The label is written halfway along
-  the line as `node[midway, auto, align=center] {...}`; it sits beside the line, on its other side or on the line
-  (text dialog, or Label place in the right-click menu), with the text's color, size and line spacing.
+  the line as `node[midway, sloped, above, align=center] {...}`, turned to the line's slope; it sits above the line,
+  below it or on the line (text dialog, or Label place in the right-click menu), with the text's color, size and
+  line spacing.
 - **Curve** a line: drag the round handle in its middle sideways and the line bends into an arc, written as
   `(a) to[bend left=30] (b)` (`bend right`, and past 90 degrees a `looseness`). Drag it back onto the straight
   line, or pick Straighten in the right-click menu, to straighten it.

@@ -1513,12 +1513,12 @@ class DrawOverlay(QWidget):
         return menu
 
     def label_side_menu(self) -> QMenu:
-        """Where the selected line's label sits: beside it, on the other side, or on the line."""
+        """Where the selected line's label sits: above it, below it, or on the line."""
         menu = self._menu()
         shape = self.selected_shape()
         current = shape.label if isinstance(shape, Arrow) else None
-        tips = {"left": "Left of the line's direction: above a line drawn left to right (TikZ's auto)",
-                "right": "Right of the line's direction (auto, swap)",
+        tips = {"above": "Turned to the line's slope, above it (sloped, above)",
+                "below": "Turned to the line's slope, below it (sloped, below)",
                 "on": "Across the line, over a patch of the slide's background"}
         for side, label in LABEL_SIDE_LABELS.items():
             action = menu.addAction(label, lambda side=side: self.set_text_style(side=side))
@@ -2088,9 +2088,11 @@ class DrawOverlay(QWidget):
         layout.draw(painter, QPointF(cx - w / 2, cy - top / 2))
         painter.restore()
 
-    def label_box(self, page: g.PageMap, shape: Arrow, font) -> tuple[QRectF, list[str], float]:
-        """Where a line's label is painted (px), its lines and their pitch: halfway along the line, its nearest edge
-        TikZ's inner sep (a third of an em) left or right of the line's direction, or centered on the line."""
+    def label_box(self, page: g.PageMap, shape: Arrow, font) -> tuple[QRectF, float, list[str], float]:
+        """Where a line's label is painted (px), the angle it is turned by (degrees, clockwise), its lines and their
+        pitch. The box is the label's before turning, about its center: halfway along the line, turned to the line's
+        slope as TikZ's "sloped" does (never upside down), its nearest edge TikZ's inner sep (a third of an em, on both
+        sides of the text) above or below the line, or centered on the line."""
         lines = tex_to_text(shape.text).split("\n")
         metrics = QFontMetricsF(font)
         pitch = metrics.lineSpacing() * (shape.text_spread or 1.0)
@@ -2099,15 +2101,15 @@ class DrawOverlay(QWidget):
         mx, my = page.to_px(*shape.middle)
         x1, y1 = page.to_px(shape.x1, shape.y1)
         x2, y2 = page.to_px(shape.x2, shape.y2)
-        length = math.hypot(x2 - x1, y2 - y1)
-        nx, ny = ((y2 - y1) / length, -(x2 - x1) / length) if length else (0.0, -1.0)   # left of the direction
-        if shape.label == "right":
-            nx, ny = -nx, -ny
+        dx, dy = x2 - x1, y2 - y1
+        if dx < 0:                                  # turned the other way round, so it reads left to right
+            dx, dy = -dx, -dy
+        angle = math.degrees(math.atan2(dy, dx)) if dx or dy else 0.0
         if shape.label != "on":
-            gap = font.pixelSize() / 3 * 2          # inner sep on both sides of the text: a third of an em each
-            reach = abs(nx) * w / 2 + abs(ny) * h / 2 + gap
-            mx, my = mx + nx * reach, my + ny * reach
-        return QRectF(mx - w / 2, my - h / 2, w, h), lines, pitch
+            up = (math.sin(math.radians(angle)), -math.cos(math.radians(angle)))    # the label's up, on the page
+            reach = (h / 2 + font.pixelSize() / 3 * 2) * (1 if shape.label == "above" else -1)
+            mx, my = mx + up[0] * reach, my + up[1] * reach
+        return QRectF(mx - w / 2, my - h / 2, w, h), angle, lines, pitch
 
     def _text_font(self, painter: QPainter, page: g.PageMap, shape):
         font = painter.font()
@@ -2151,8 +2153,12 @@ class DrawOverlay(QWidget):
         font.setPixelSize(max(6, round(size_pt * page.rect[2] / page.size_pt[0])))
         if shape.text_color is not None:
             color = QColor(paint_color(shape.text_color, self.drawing, self.host.theme().text, self.page))
-        box, lines, pitch = self.label_box(page, shape, font)
+        box, angle, lines, pitch = self.label_box(page, shape, font)
         painter.save()
+        center = box.center()
+        painter.translate(center)
+        painter.rotate(angle)
+        box = box.translated(-center)
         if shape.label == "on":             # the slide's background under the text, as fill=c_canvas
             pad = font.pixelSize() / 3
             painter.fillRect(box.adjusted(-pad, -pad, pad, pad),

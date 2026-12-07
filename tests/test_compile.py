@@ -387,7 +387,7 @@ def test_bent_lines_compile_along_the_curve_the_editor_shows(render):
 def test_line_labels_compile_beside_the_middle_on_their_side(render):
     """A label beside a line (above one drawn left to right), on its other side, and on the line; a bent line's label
     beside the top of its bulge."""
-    arrows = (Arrow(20, 40, 80, 40, text="Alpha"), Arrow(20, 60, 80, 60, text="Bravo", label="right"),
+    arrows = (Arrow(20, 40, 80, 40, text="Alpha"), Arrow(20, 60, 80, 60, text="Bravo", label="below"),
               Arrow(20, 80, 80, 80, text="Charlie", label="on"), Arrow(100, 60, 150, 60, bend=60, text="Delta"))
     (_, words), = render(with_drawing(SLIDE, Drawing(arrows)))
     found = {w[4]: tuple(v * MM for v in w[:4]) for w in words}
@@ -431,3 +431,16 @@ def test_diamonds_and_triangles_compile_with_their_corners_and_text(render):
     found = {w[4]: tuple(v * MM for v in w[:4]) for w in words}
     x0, y0, x1, y1 = found["India"]
     assert math.dist(((x0 + x1) / 2, (y0 + y1) / 2), (40, 35)) < 1.5
+
+
+def test_line_labels_compile_turned_to_the_slope_and_above_it(render):
+    """A label on a slanting line, drawn right to left, is turned to the line's slope (TikZ's sloped: its box is taller
+    than the same word's on a level line) and sits above the line's middle, as the editor paints it."""
+    arrows = (Arrow(120, 70, 40, 30, text="Kilo"), Arrow(40, 80, 120, 80, text="Kilo", label="below"))
+    (_, words), = render(with_drawing(SLIDE, Drawing(arrows)))
+    boxes = sorted((tuple(v * MM for v in w[:4]) for w in words if w[4] == "Kilo"), key=lambda b: b[1])
+    (x0, y0, x1, y1), (_, l0, _, l1) = boxes
+    cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+    assert cx > 80 and cy < 50 and math.dist((cx, cy), (80, 50)) < 6     # above the middle (80, 50): up and right
+    assert y1 - y0 > 1.5 * (l1 - l0)
+    assert 80 < l0 < 83                                                    # the level one below its line
