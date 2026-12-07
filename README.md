@@ -8,6 +8,11 @@ millimeters from the page's top-left corner, which you can edit by hand; the nex
   drag (a block arrow from its tail to its point), or click for a default size. Positions snap to 0.5 mm; hold Shift for a square, a circle or a straight line, Alt to place freely.
 - **Change** a shape with Select (V): drag it to move it, drag a handle to resize it (past the opposite side
   it turns the box over), nudge it 1 mm with the arrow keys (5 mm with Shift), remove it with Delete.
+- **Select several** shapes: Shift-click adds a shape to the selection or takes it out, dragging a frame over an
+  empty part of the page selects the shapes it holds whole (with Shift, as well as those selected), Ctrl+A selects
+  all. Drag one of them to move them all (a line pinned to a box that moves along stays pinned); the arrow keys,
+  Delete, copy and cut, and the color, thickness, line style and fill menus act on all of them; a click on one
+  selects only that one. A pasted group stays selected.
 - **Text** on its own: pick Text (T) and click where it goes, type it, and it is written as
   `\node[align=center] at (x,y) {...}`, centered there; its color comes from the color menu, and it has a size and
   a line spacing like a shape's text. Drag it to move it; empty its text to remove it.
