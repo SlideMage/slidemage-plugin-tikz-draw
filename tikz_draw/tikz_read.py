@@ -13,7 +13,7 @@ import re
 from dataclasses import dataclass, replace
 
 from .model import (ANCHORS, DASHES, TEXT_SIZE_NAMES, LINE_WIDTH_RE, THICKNESSES, TIPS, line_width, Arrow, BlockArrow, Drawing, Ellipse, Item,
-                    Pin, Rect, Reveal, Spot, Style, TextNote, Unknown, block_arrow_from)
+                    Pin, Rect, Reveal, Spot, Style, TextNote, Unknown, block_arrow_from, outline_from)
 from .tikz_write import block_corners, draw_command, label_node, note_command
 
 TO_MM = {"": 1.0, "mm": 1.0, "cm": 10.0, "in": 25.4, "bp": 25.4 / 72, "pt": 25.4 / 72.27}
@@ -349,6 +349,18 @@ def _squeezed(text: str) -> str:
     return re.sub(r"\s+", "", text)
 
 
+def _outline(path: str):
+    """(left, top, right, bottom, outline) of a diamond's or triangle's closed path, as tikz_write writes it."""
+    points = re.findall(POINT, path)
+    if len(points) not in (3, 4):
+        return None
+    expected = r"\s*--\s*".join([POINT] * len(points)) + r"\s*--\s*cycle\s*\Z"
+    if not re.match(expected, path.strip()):
+        return None
+    corners = [_point(groups, 0) for groups in points]
+    return outline_from(corners)
+
+
 def _bend(options: str) -> tuple[float, float] | None:
     """(bend in degrees, positive to the left; looseness) of a "to[...]" with one bend option and at most a
     looseness; None for any other "to" (kept as written)."""
@@ -420,6 +432,8 @@ def _unnamed_shape(opts: list[str], path: str, reveal: Reveal | None, line: str)
             return None
         return BlockArrow(first[0], first[1], second[0], second[1], shaft, head, float(match.group(3)), style, reveal,
                           line, pin1=first[2], pin2=second[2])
+    if (found := _outline(path)) is not None:
+        return Rect(*found[:4], style, reveal, line, outline=found[4])
     if match := POLYGON_RE.match(path):
         points = [_point(match.groups(), 4 * k) for k in range(7)]
         found = block_arrow_from(points)

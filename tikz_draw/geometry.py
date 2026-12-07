@@ -100,7 +100,7 @@ def hit(shape: Shape, x: float, y: float, tolerance: float) -> str | None:
         points = shape.curve()
         near = any(_segment_distance(x, y, *a, *b) <= tolerance for a, b in zip(points, points[1:]))
         return "edge" if near else None
-    if isinstance(shape, BlockArrow):
+    if isinstance(shape, BlockArrow) or (isinstance(shape, Rect) and shape.corners is not None):
         points = shape.corners
         if any(_segment_distance(x, y, *a, *b) <= tolerance for a, b in zip(points, points[1:] + points[:1])):
             return "edge"

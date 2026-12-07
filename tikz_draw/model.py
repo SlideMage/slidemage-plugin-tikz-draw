@@ -192,11 +192,16 @@ def text_key(shape) -> tuple:
     return shape.text, shape.text_color, shape.text_size, shape.text_wrap, shape.text_spread
 
 
+OUTLINES = ("rectangle", "diamond", "triangle")
+
+
 @dataclass(frozen=True)
 class Rect:
     """A rectangle between corners (x1, y1) and (x2, y2). `side_pins` (left, top, right, bottom) pins a side to a
     node: x1, y1, x2, y2 are then the left, top, right and bottom sides, and a pinned one is only where the editor
-    last showed it (not compared, not written)."""
+    last showed it (not compared, not written). `outline` "diamond" or "triangle" draws that shape in the box instead
+    (corners in the middles of its sides; a triangle's point at the top middle), as a closed path of its corners; such
+    a shape has no pinned sides."""
 
     x1: float
     y1: float
@@ -212,13 +217,31 @@ class Rect:
     text_wrap: bool = True         # wrap at the shape's width (text width=...), else only at line breaks
     text_spread: float | None = None  # line spacing (\linespread{1.5}), None: the font's own
     name: str | None = None       # set while another shape's end is pinned to one of its points: "tds1"
+    outline: str = "rectangle"    # one of OUTLINES
+
+    def __post_init__(self) -> None:
+        if self.outline not in OUTLINES:
+            raise ValueError(f"unknown outline {self.outline!r}")
+        if self.outline != "rectangle" and any(self.side_pins):
+            raise ValueError("only a rectangle's sides can be pinned")
 
     def _sides(self) -> tuple[float, float, float, float]:
         return self.x1, self.y1, self.x2, self.y2
 
     def _key(self) -> tuple:
         free = tuple(None if pin is not None else value for value, pin in zip(self._sides(), self.side_pins))
-        return free, self.style, self.reveal, self.side_pins, self.name, *text_key(self)
+        return free, self.style, self.reveal, self.side_pins, self.name, self.outline, *text_key(self)
+
+    @property
+    def corners(self) -> list[tuple[float, float]] | None:
+        """A diamond's or triangle's corners (mm), clockwise from the top; None for a rectangle."""
+        left, top, right, bottom = self.box
+        mx, my = (left + right) / 2, (top + bottom) / 2
+        if self.outline == "diamond":
+            return [(mx, top), (right, my), (mx, bottom), (left, my)]
+        if self.outline == "triangle":
+            return [(mx, top), (right, bottom), (left, bottom)]
+        return None
 
     def __eq__(self, other) -> bool:
         """Equal when written alike: a pinned side's place does not count, a free side's does."""
@@ -529,6 +552,22 @@ class BlockArrow:
     def box(self) -> tuple[float, float, float, float]:
         xs, ys = zip(*self.corners)
         return min(xs), min(ys), max(xs), max(ys)
+
+
+def outline_from(points: list[tuple[float, float]], tolerance: float = 0.01):
+    """(left, top, right, bottom, outline) of the diamond or triangle with these corners (clockwise from the top, as
+    Rect.corners has them), None when they are not one (within `tolerance` mm)."""
+    if len(points) not in (3, 4):
+        return None
+    xs, ys = [x for x, _ in points], [y for _, y in points]
+    box = (min(xs), min(ys), max(xs), max(ys))
+    if box[2] - box[0] < tolerance or box[3] - box[1] < tolerance:
+        return None
+    outline = "diamond" if len(points) == 4 else "triangle"
+    corners = Rect(*box, outline=outline).corners
+    if any(math.hypot(px - cx, py - cy) > tolerance for (px, py), (cx, cy) in zip(points, corners)):
+        return None
+    return (*box, outline)
 
 
 def block_arrow_from(points: list[tuple[float, float]], tolerance: float = 0.01):

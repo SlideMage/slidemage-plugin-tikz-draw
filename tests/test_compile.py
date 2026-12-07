@@ -416,3 +416,18 @@ def test_text_notes_compile_centered_on_their_point(render):
     assert spans["Echo"]["color"] == 0xCC0000 and spans["Foxtrot"]["color"] == 0
     assert spans["Foxtrot"]["size"] > spans["Echo"]["size"] * 1.3
     assert "Golf" not in {s["text"].strip() for s in first}
+
+
+def test_diamonds_and_triangles_compile_with_their_corners_and_text(render):
+    """A diamond and a filled triangle are drawn through the corners the editor shows, the text in the middle."""
+    shapes = (Rect(20, 20, 60, 50, outline="diamond", text="India"),
+              Rect(90, 20, 140, 60, Style(fill="c_custom_red"), outline="triangle"))
+    (drawings, words), = render(with_drawing(SLIDE, Drawing(shapes)))
+    points = [(p.x * MM, p.y * MM) for d in drawings if (d.get("color") and near(d["color"], RED))
+              or (d.get("fill") and near(d["fill"], RED)) for item in d["items"] if item[0] == "l" for p in item[1:3]]
+    for shape in shapes:
+        for at in shape.corners:
+            assert min(math.dist(at, p) for p in points) < 0.3, (shape.outline, at)
+    found = {w[4]: tuple(v * MM for v in w[:4]) for w in words}
+    x0, y0, x1, y1 = found["India"]
+    assert math.dist(((x0 + x1) / 2, (y0 + y1) / 2), (40, 35)) < 1.5

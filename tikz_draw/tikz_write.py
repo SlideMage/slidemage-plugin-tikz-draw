@@ -147,7 +147,8 @@ def pinned_width(item: Item) -> str:
 def wrap_width(item: Item) -> float:
     """The width (mm) the shape's text wraps at, from where the editor has it."""
     if isinstance(item, Rect):
-        width = abs(item.x2 - item.x1) - 2 * TEXT_MARGIN_MM
+        share = 1.0 if item.outline == "rectangle" else 0.5     # a diamond or triangle is half as wide at its middle
+        width = share * abs(item.x2 - item.x1) - 2 * TEXT_MARGIN_MM
     elif isinstance(item, Ellipse):
         width = 2 * item.rx * 0.7 - 2 * TEXT_MARGIN_MM          # the widest box inside the ellipse, about
     else:
@@ -233,7 +234,13 @@ def draw_command(item: Item) -> str:
     head = "\\draw" + (f"[{', '.join(opts)}]" if opts else "")
     # A shape another one is pinned to names its two points: (name-a) and (name-b), see model.Spot.
     a, b = (f" coordinate ({item.name}-a)", f" coordinate ({item.name}-b)") if item.name else ("", "")
-    if isinstance(item, Rect):
+    if isinstance(item, Rect) and item.corners is not None:
+        left, top, right, bottom = item.box
+        first, second = f"({fmt(left)},{fmt(top)})", f"({fmt(right)},{fmt(bottom)})"
+        named = f"{first}{a} {second}{b} " if a else ""
+        path = (named + " -- ".join(f"({fmt(x)},{fmt(y)})" for x, y in item.corners) + " -- cycle"
+                + text_tail(item, first, second))
+    elif isinstance(item, Rect):
         p = item.side_pins
         first, second = corner(item.x1, p[0], item.y1, p[1]), corner(item.x2, p[2], item.y2, p[3])
         path = f"{first}{a} rectangle {second}{b}" + text_tail(item, first, second)
