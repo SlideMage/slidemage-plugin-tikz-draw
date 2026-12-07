@@ -56,20 +56,20 @@ DEFAULT_COLORS = {
 # Role colors that are a background or follow the light/dark mode of a surface: not for lines on the slide.
 NOT_OFFERED = {"c_canvas", "c_card", "c_primary_white", "c_text_on_accent"}
 TOOLS = (("select", "near_me", "Select (V)", Qt.Key.Key_V), ("rect", "crop_square", "Rectangle (R)", Qt.Key.Key_R),
-         ("ellipse", "radio_button_unchecked", "Ellipse (E)", Qt.Key.Key_E),
-         ("circle", "panorama_fish_eye", "Circle (C): drag from one side of its box to the other", Qt.Key.Key_C),
-         ("diamond", "diamond", "Diamond (D)", Qt.Key.Key_D),
+         ("ellipse", "", "Ellipse (E); with Shift, a circle", Qt.Key.Key_E),
+         ("diamond", "", "Diamond (D)", Qt.Key.Key_D),
          ("triangle", "change_history", "Triangle (A)", Qt.Key.Key_A),
          ("line", "horizontal_rule", "Line (L); arrow tips from the tip menu", Qt.Key.Key_L),
          ("block", "forward", "Block arrow (B): drag from its tail to its point", Qt.Key.Key_B),
          ("text", "title", "Text (T): click where the text goes", Qt.Key.Key_T))
-KINDS = {"rect": Rect, "ellipse": Ellipse, "circle": Ellipse, "diamond": Rect, "triangle": Rect, "line": Arrow,
-         "block": BlockArrow, "text": TextNote}
+KINDS = {"rect": Rect, "ellipse": Ellipse, "diamond": Rect, "triangle": Rect, "line": Arrow, "block": BlockArrow,
+         "text": TextNote}
 TRANSPARENCIES = (0, 25, 50, 75)    # the fill menu's transparencies, in per cent
 ROUNDINGS = (1.0, 2.0, 3.0, 5.0)    # the corner menu's radii, in mm
 NO_TIPS = ("none", "none")      # a new line's tips (start, end)
 PASTE_OFFSET_MM = 5.0           # a shape pasted where its copy already lies moves this far right and down
 TIP_ICON_PX = 40                # the tip menu's icons, square, so a tip's shape shows
+TOOL_ICON_PX = 18               # a drawn tool icon, the size of the icon font's glyphs
 HIT_PX = 6          # how near the pointer must be to an outline or a handle, in pixels
 HANDLE_PX = 7       # a handle's side
 PIN_DOT_PX = 5      # a pinned end's dot
@@ -396,6 +396,9 @@ class DrawOverlay(QWidget):
         self.tool_buttons = {}
         for key, icon, tip, _ in TOOLS:
             button = self.host.IconButton(icon, tip)
+            if not icon:                    # the icon font has no ellipse or rhombus: the shape, drawn
+                button.setIcon(self._tool_icon(key))
+                button.setIconSize(QSize(TOOL_ICON_PX, TOOL_ICON_PX))
             button.clicked.connect(lambda _=False, key=key: self.set_tool(key))
             row.addWidget(button)
             self.tool_buttons[key] = button
@@ -617,6 +620,26 @@ class DrawOverlay(QWidget):
         menu.addSeparator()
         menu.addAction("Other…", self._other_rounding).setToolTip("Any corner radius, in mm")
         return menu
+
+    def _tool_icon(self, tool: str) -> QIcon:
+        """A tool's shape as its button's icon, an outline in the text color like the icon font's glyphs: a flat
+        ellipse, or a diamond standing on its point."""
+        scale = 3                           # drawn large, so it stays sharp on high-density screens
+        side = TOOL_ICON_PX * scale
+        pixmap = QPixmap(side, side)
+        pixmap.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(QPen(QColor(self.host.theme().text), 1.8 * scale, Qt.PenStyle.SolidLine,
+                            Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.MiterJoin))
+        m = 2.0 * scale                     # the margin, as the font's glyphs leave one
+        if tool == "ellipse":
+            painter.drawEllipse(QRectF(m, side * 0.25, side - 2 * m, side * 0.5))
+        else:
+            c = side / 2
+            painter.drawPolygon([QPointF(c, m), QPointF(side - m, c), QPointF(c, side - m), QPointF(m, c)])
+        painter.end()
+        return QIcon(pixmap)
 
     def _dash_icon(self, dash: str | None) -> QIcon:
         """A short line in the pattern `dash`, in the text color."""
@@ -1669,7 +1692,7 @@ class DrawOverlay(QWidget):
             return self.drag[1], self.drag[-1]
         if what == "create":
             kind, (x1, y1), tool = self.drag[1], self.drag[2], self.drag[3]
-            if shift or tool == "circle":
+            if shift:
                 x, y = g.constrained(x1, y1, x, y, kind)
             shape = tool_shape(tool, new_shape(kind, x1, y1, x, y, self.style, self.tips))
             return None, shape if free else g.snapped(shape)
@@ -1852,9 +1875,6 @@ class DrawOverlay(QWidget):
             point = self._mm(event)
             if point is None or math.hypot(point[0] - x1, point[1] - y1) < CLICK_MM:
                 shape = g.snapped(tool_shape(drag[3], default_shape(drag[1], x1, y1, self.style, self.tips)))
-                if drag[3] == "circle":         # as wide as the default shape is high
-                    side = DEFAULT_SIZE[1]
-                    shape = g.snapped(new_shape(Ellipse, x1, y1, x1 + side, y1 + side, self.style))
             self.commit(lambda d: d.adding(shape), lambda d: len(d.items) - 1)
         elif shape != self.drawing.items[index]:
             original = drag[-1]
