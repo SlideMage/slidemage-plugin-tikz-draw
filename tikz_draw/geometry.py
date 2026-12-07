@@ -11,7 +11,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, replace
 
-from .model import BEND_DISTANCE, Arrow, BlockArrow, Ellipse, Rect, Shape
+from .model import BEND_DISTANCE, Arrow, BlockArrow, Ellipse, Rect, Shape, TextNote
 
 MM_PER_PT = 25.4 / 72      # a PDF point (TeX's bp) is 1/72 in
 SNAP_MM = 0.5
@@ -90,7 +90,12 @@ def _axis(shape: BlockArrow) -> tuple[float, float, float, float]:
 
 def hit(shape: Shape, x: float, y: float, tolerance: float) -> str | None:
     """Where the point (mm) is on the shape: "edge" within `tolerance` (mm) of its outline, "inside" within its
-    area (rectangles and ellipses), else None. An arrow has only an edge."""
+    area (rectangles and ellipses), else None. An arrow has only an edge; a text note is all edge (its text is
+    picked before a shape it lies in)."""
+    if isinstance(shape, TextNote):
+        left, top, right, bottom = shape.box
+        inside = left - tolerance <= x <= right + tolerance and top - tolerance <= y <= bottom + tolerance
+        return "edge" if inside else None
     if isinstance(shape, Arrow):
         points = shape.curve()
         near = any(_segment_distance(x, y, *a, *b) <= tolerance for a, b in zip(points, points[1:]))
@@ -139,7 +144,9 @@ def topmost(shapes: list[tuple[int, Shape]], x: float, y: float, tolerance: floa
 
 def handles(shape: Shape) -> dict[str, tuple[float, float]]:
     """The shape's handles (mm): a line's "start", "end" and "bend" (halfway along it, dragged sideways to bend it);
-    the eight compass points of a rectangle's or an ellipse's box."""
+    the eight compass points of a rectangle's or an ellipse's box; none for a text note (its size is its text's)."""
+    if isinstance(shape, TextNote):
+        return {}
     if isinstance(shape, Arrow):
         return {"start": (shape.x1, shape.y1), "end": (shape.x2, shape.y2), "bend": shape.middle}
     if isinstance(shape, BlockArrow):
@@ -262,6 +269,8 @@ def landed_handle(shape: Shape, handle: str, x: float, y: float) -> str:
 
 def moved(shape: Shape, dx: float, dy: float) -> Shape:
     """The shape moved by (dx, dy) mm. Pinned ends and sides leave their words: it moves as a whole."""
+    if isinstance(shape, TextNote):
+        return replace(shape, x=shape.x + dx, y=shape.y + dy)
     if isinstance(shape, Ellipse):
         return replace(shape, cx=shape.cx + dx, cy=shape.cy + dy, side_pins=(None,) * 4)
     if isinstance(shape, Rect):
@@ -273,6 +282,8 @@ def moved(shape: Shape, dx: float, dy: float) -> Shape:
 
 def snapped(shape: Shape, step: float = SNAP_MM) -> Shape:
     """Every coordinate of the shape snapped to `step`."""
+    if isinstance(shape, TextNote):
+        return replace(shape, x=snap(shape.x, step), y=snap(shape.y, step))
     if isinstance(shape, Ellipse):
         return replace(shape, cx=snap(shape.cx, step), cy=snap(shape.cy, step), rx=snap(shape.rx, step),
                        ry=snap(shape.ry, step))

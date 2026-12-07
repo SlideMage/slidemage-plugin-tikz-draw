@@ -400,3 +400,19 @@ def test_line_labels_compile_beside_the_middle_on_their_side(render):
     x0, y0, x1, y1 = found["Delta"]
     top = arrows[3].middle[1]
     assert abs((x0 + x1) / 2 - 125) < 1 and top - 3 < y1 < top
+
+
+def test_text_notes_compile_centered_on_their_point(render):
+    """A text note sits centered on its point, in its color and size; a later step shows it only from that step."""
+    from tikz_draw.model import TextNote
+    notes = (TextNote(40, 30, "Echo"), TextNote(110, 50, "Foxtrot", Style("black"), text_size="Large"),
+             TextNote(60, 70, "Golf", reveal=Reveal(2)))
+    pages = render(with_drawing(SLIDE, Drawing(notes)), spans=True)
+    first, last = pages[0], pages[-1]
+    spans = {s["text"].strip(): s for s in last}
+    for note in notes:
+        x0, y0, x1, y1 = (v * MM for v in spans[note.text]["bbox"])
+        assert abs((x0 + x1) / 2 - note.x) < 1 and abs((y0 + y1) / 2 - note.y) < 1.5, note
+    assert spans["Echo"]["color"] == 0xCC0000 and spans["Foxtrot"]["color"] == 0
+    assert spans["Foxtrot"]["size"] > spans["Echo"]["size"] * 1.3
+    assert "Golf" not in {s["text"].strip() for s in first}

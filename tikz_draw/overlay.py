@@ -34,7 +34,7 @@ from PySide6.QtWidgets import (QColorDialog, QDialog, QFrame, QGridLayout, QHBox
 
 from . import geometry as g, pins, spots
 from .model import (DASHES, DASH_LABELS, LABEL_SIDE_LABELS, LINE_SPREADS, TEXT_SIZES, dash_pattern, DEFAULT_COLOR, DEFAULT_THICKNESS, NEW_THICKNESS, FILLED, MENU_THICKNESSES, ROUNDED, TIP_LABELS, TIPS, Arrow,
-                    BlockArrow, Drawing, Ellipse, Pin, Rect, Spot, Style, is_shape, line_width, reveal_for, width_pt)
+                    BlockArrow, Drawing, Ellipse, Pin, Rect, Spot, Style, TextNote, is_shape, line_width, reveal_for, width_pt)
 from .text_dialog import TextDialog
 from .tips import tip_shape
 from .source_block import BlockError, drawing_of, with_drawing
@@ -58,8 +58,9 @@ NOT_OFFERED = {"c_canvas", "c_card", "c_primary_white", "c_text_on_accent"}
 TOOLS = (("select", "near_me", "Select (V)", Qt.Key.Key_V), ("rect", "crop_square", "Rectangle (R)", Qt.Key.Key_R),
          ("ellipse", "radio_button_unchecked", "Ellipse (E)", Qt.Key.Key_E),
          ("line", "horizontal_rule", "Line (L); arrow tips from the tip menu", Qt.Key.Key_L),
-         ("block", "forward", "Block arrow (B): drag from its tail to its point", Qt.Key.Key_B))
-KINDS = {"rect": Rect, "ellipse": Ellipse, "line": Arrow, "block": BlockArrow}
+         ("block", "forward", "Block arrow (B): drag from its tail to its point", Qt.Key.Key_B),
+         ("text", "title", "Text (T): click where the text goes", Qt.Key.Key_T))
+KINDS = {"rect": Rect, "ellipse": Ellipse, "line": Arrow, "block": BlockArrow, "text": TextNote}
 TRANSPARENCIES = (0, 25, 50, 75)    # the fill menu's transparencies, in per cent
 ROUNDINGS = (1.0, 2.0, 3.0, 5.0)    # the corner menu's radii, in mm
 NO_TIPS = ("none", "none")      # a new line's tips (start, end)
@@ -68,7 +69,7 @@ TIP_ICON_PX = 40                # the tip menu's icons, square, so a tip's shape
 HIT_PX = 6          # how near the pointer must be to an outline or a handle, in pixels
 HANDLE_PX = 7       # a handle's side
 PIN_DOT_PX = 5      # a pinned end's dot
-TEXTED = (Rect, Ellipse, BlockArrow, Arrow)    # the shapes that can hold text (a line: a label)
+TEXTED = (Rect, Ellipse, BlockArrow, Arrow, TextNote)    # the shapes that can hold text (a line: a label)
 TEXT_PT = 10        # the preview's text size until the render shows the real one
 SPOT_REACH_MM = 2.5  # a dragged line end this near a point of another shape is pinned to it
 SPOT_PX = 4         # the ring marking a point of a shape an end can be pinned to
@@ -435,6 +436,8 @@ class DrawOverlay(QWidget):
         if hasattr(self.pin_button, "set_active"):
             self.pin_button.set_active(DrawOverlay.pin_words)
         self.pin_button.setToolTip(PIN_TIP if DrawOverlay.pin_words else PIN_OFF_TIP)
+        self.width_button.setVisible(kind is not TextNote)      # text on its own has only a color
+        self.dash_button.setVisible(kind is not TextNote)
         self.fill_button.setVisible(kind is None or kind in FILLED)
         self.round_button.setVisible(kind is None or kind in ROUNDED)
         self.text_button.setVisible(isinstance(selected, TEXTED))       # text belongs to a shape that is there
@@ -1086,10 +1089,13 @@ class DrawOverlay(QWidget):
         names = {"text": "text", "color": "text_color", "size": "text_size", "wrap": "text_wrap",
                  "spread": "text_spread", "side": "label"}
         fields = {names[k]: v for k, v in changes.items()}
+        note = isinstance(self.selected_shape(), TextNote)
         if isinstance(self.selected_shape(), Arrow):
             fields.pop("text_wrap", None)           # a label never wraps
         else:
             fields.pop("label", None)
+        if note:
+            fields.pop("text_wrap", None)
         rgb = None
         if custom and fields.get("text_color") is not None:
             rgb = fields["text_color"]
@@ -1100,8 +1106,41 @@ class DrawOverlay(QWidget):
                 drawing = with_custom_color(drawing, rgb)[0]
             if index >= len(drawing.items):
                 return drawing
-            return drawing.with_item(index, replace(drawing.items[index], **fields))
-        self.commit(change, lambda d: index)
+            item = drawing.items[index]
+            if not isinstance(item, TextNote):
+                return drawing.with_item(index, replace(item, **fields))
+            if "text" in fields and not fields["text"]:
+                return drawing.without(index)          # a text note emptied is gone
+            changes = dict(fields)
+            if "text_color" in changes:                 # a note's text color is its color
+                changes["style"] = replace(item.style, color=changes.pop("text_color"))
+            return drawing.with_item(index, replace(item, **changes))
+        self.commit(change, lambda d: index if index < len(d.items) else None)
+
+    def add_note(self, x: float, y: float) -> None:
+        """Ask for a text and put it centered on (x, y) mm, in the color new shapes get (the Text tool)."""
+        if not self.editable():
+            return
+        dialog = TextDialog(self, "", self._color_entries(), lambda rgb: self.host.icon("circle", rgb),
+                            self.style.color, None, None)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        text, color, size, _, spread = dialog.values()
+        tex = text_to_tex(text)
+        if not tex:
+            return
+        if tex.count("{") != tex.count("}"):
+            self.host.show_message("The text's braces { } do not match: nothing was added.", error=True)
+            return
+        rgb = color[1] if isinstance(color, tuple) else None
+        name = with_custom_color(Drawing(), rgb)[1] if rgb is not None else color
+
+        def change(drawing):
+            if rgb is not None:
+                drawing = with_custom_color(drawing, rgb)[0]
+            return drawing.adding(TextNote(x, y, tex, Style(name), text_size=size, text_spread=spread))
+        self.set_tool("select")
+        self.commit(change, lambda d: len(d.items) - 1)
 
     def edit_text(self) -> None:
         """Ask for the selected shape's text (the Text button, a double-click)."""
@@ -1110,12 +1149,14 @@ class DrawOverlay(QWidget):
             return
         dialog = TextDialog(self, tex_to_text(shape.text) if shape.text else "", self._color_entries(),
                             lambda rgb: self.host.icon("circle", rgb), shape.text_color, shape.text_size,
-                            shape.text_wrap, shape.text_spread, shape.label if isinstance(shape, Arrow) else None)
+                            None if isinstance(shape, TextNote) else shape.text_wrap, shape.text_spread,
+                            shape.label if isinstance(shape, Arrow) else None)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         text, color, size, wrap, spread = dialog.values()
         custom = color[1] if isinstance(color, tuple) else None
-        extra = {"side": dialog.side()} if isinstance(shape, Arrow) else {"wrap": wrap}
+        extra = {"side": dialog.side()} if isinstance(shape, Arrow) else {} if isinstance(shape, TextNote) \
+            else {"wrap": wrap}
         self.set_text(text, color=custom or color, custom=custom is not None, size=size, spread=spread, **extra)
 
     def set_rounded(self, radius: float | None) -> None:
@@ -1283,7 +1324,8 @@ class DrawOverlay(QWidget):
         shape = self.selected_shape() if selected else None
         if shape is not None:       # what this shape can carry, as the palette sets it
             menu.addSeparator()
-            entries = [("Line color", self.color_menu), ("Thickness", self.width_menu), ("Line style", self.dash_menu)]
+            entries = ([("Color", self.color_menu)] if isinstance(shape, TextNote) else
+                       [("Line color", self.color_menu), ("Thickness", self.width_menu), ("Line style", self.dash_menu)])
             if isinstance(shape, Arrow):
                 entries.append(("Arrow tips", self.tip_menu))
             if isinstance(shape, FILLED):
@@ -1300,12 +1342,15 @@ class DrawOverlay(QWidget):
                 menu.addSeparator()
                 menu.addAction("Text…", self.edit_text).setToolTip("The text, its color, size, wrapping and spacing")
                 if shape.text:
-                    for label, build in (("Text color", self.text_color_menu), ("Text size", self.text_size_menu),
-                                         ("Line spacing", self.text_spread_menu)):
+                    texts = (("Text color", self.text_color_menu), ("Text size", self.text_size_menu),
+                             ("Line spacing", self.text_spread_menu))
+                    for label, build in texts[1:] if isinstance(shape, TextNote) else texts:
                         sub = build()
                         sub.setTitle(label)
                         menu.addMenu(sub)
-                    if isinstance(shape, Arrow):
+                    if isinstance(shape, TextNote):
+                        pass                # its color is the Color menu's; it breaks only at its line breaks
+                    elif isinstance(shape, Arrow):
                         sub = self.label_side_menu()
                         sub.setTitle("Label place")
                         menu.addMenu(sub)
@@ -1438,6 +1483,11 @@ class DrawOverlay(QWidget):
                 self.drag = ("move", index, (x, y), dict(visible)[index]) if index is not None else None
             self._sync_palette()
         else:
+            if self.tool == "text":         # text goes where the click is, once it is typed
+                self.drag = None
+                free = bool(event.modifiers() & Qt.KeyboardModifier.AltModifier)
+                self.add_note(x, y) if free else self.add_note(g.snap(x), g.snap(y))
+                return
             self.drag = ("create", KINDS[self.tool], (x, y))
         self.update()
 
@@ -1646,6 +1696,9 @@ class DrawOverlay(QWidget):
             fill.setAlpha(round(alpha * (style.fill_opacity if style.fill_opacity is not None else 1)))
             painter.setBrush(fill)
         radius = (style.rounded or 0) * page.px_per_mm if isinstance(shape, ROUNDED) else 0
+        if isinstance(shape, TextNote):
+            self._paint_note(painter, page, shape, color)
+            return
         if isinstance(shape, BlockArrow):
             points = [QPointF(*page.to_px(x, y)) for x, y in shape.corners]
             if radius:
@@ -1743,6 +1796,39 @@ class DrawOverlay(QWidget):
             mx, my = mx + nx * reach, my + ny * reach
         return QRectF(mx - w / 2, my - h / 2, w, h), lines, pitch
 
+    def _text_font(self, painter: QPainter, page: g.PageMap, shape):
+        font = painter.font()
+        size_pt = next((pt for name, _, pt in TEXT_SIZES if name == shape.text_size), TEXT_PT)
+        font.setPixelSize(max(6, round(size_pt * page.rect[2] / page.size_pt[0])))
+        return font
+
+    def note_box(self, page: g.PageMap, note: TextNote, font) -> tuple[QRectF, list[str], float]:
+        """Where a text note is painted (px), its lines and their pitch: centered on its point."""
+        lines = tex_to_text(note.text).split("\n")
+        metrics = QFontMetricsF(font)
+        pitch = metrics.lineSpacing() * (note.text_spread or 1.0)
+        w = max(metrics.horizontalAdvance(line) for line in lines)
+        h = pitch * (len(lines) - 1) + metrics.height()
+        cx, cy = page.to_px(note.x, note.y)
+        return QRectF(cx - w / 2, cy - h / 2, w, h), lines, pitch
+
+    def _paint_note(self, painter: QPainter, page: g.PageMap, note: TextNote, color: QColor) -> None:
+        """A text note, until the render shows it as LaTeX sets it."""
+        font = self._text_font(painter, page, note)
+        box, lines, pitch = self.note_box(page, note, font)
+        self._paint_lines(painter, font, box, lines, pitch, color)
+
+    def _paint_lines(self, painter: QPainter, font, box: QRectF, lines: list[str], pitch: float,
+                     color: QColor) -> None:
+        painter.save()
+        painter.setFont(font)
+        painter.setPen(color)
+        metrics = QFontMetricsF(font)
+        for k, line in enumerate(lines):
+            x = box.center().x() - metrics.horizontalAdvance(line) / 2
+            painter.drawText(QPointF(x, box.top() + k * pitch + metrics.ascent()), line)
+        painter.restore()
+
     def _paint_label(self, painter: QPainter, page: g.PageMap, shape: Arrow, color: QColor) -> None:
         """A line's label, until the render shows it as LaTeX sets it."""
         if not shape.text:
@@ -1802,6 +1888,13 @@ class DrawOverlay(QWidget):
 
     def _paint_handles(self, painter: QPainter, page: g.PageMap, shape) -> None:
         theme = self.host.theme()
+        if isinstance(shape, TextNote):         # no handles: a dashed frame says it is selected
+            pen = QPen(QColor(theme.selection), 1, Qt.PenStyle.DashLine)
+            painter.setPen(pen)
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            box = self.note_box(page, shape, self._text_font(painter, page, shape))[0]
+            painter.drawRect(box.adjusted(-3, -2, 3, 2))
+            return
         painter.setPen(QPen(QColor(theme.selection), 1))
         painter.setBrush(QColor(theme.surface))
         for name, (hx, hy) in g.handles(shape).items():

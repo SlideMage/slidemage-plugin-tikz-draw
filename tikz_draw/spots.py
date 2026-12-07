@@ -32,6 +32,8 @@ def codes(shape) -> tuple[tuple[str, str], ...]:
     middle, halfway between them, is off the curve."""
     if isinstance(shape, Arrow) and shape.controls is not None:
         return LINE_CODES[::2]
+    if not isinstance(shape, (Rect, Ellipse, Arrow, BlockArrow)):
+        return ()                   # a text note has no points to pin to
     return BOX_CODES if isinstance(shape, (Rect, Ellipse)) else LINE_CODES
 
 

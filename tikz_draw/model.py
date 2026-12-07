@@ -561,9 +561,45 @@ class Unknown:
     text: str
 
 
-Shape = Union[Rect, Ellipse, Arrow, BlockArrow]
-Item = Union[Rect, Ellipse, Arrow, BlockArrow, Unknown]
-SHAPES = (Rect, Ellipse, Arrow, BlockArrow)
+@dataclass(frozen=True)
+class TextNote:
+    """Text on its own, centered on (x, y): written as "\\node[align=center] at (x,y) {Text};". Its color is the
+    style's (the color menu's, like a line's); it breaks only at its line breaks."""
+
+    x: float
+    y: float
+    text: str
+    style: Style = field(default_factory=Style)     # only the color is written
+    reveal: Reveal | None = None
+    line: str | None = field(default=None, compare=False)    # as read; written back while it still reads as this
+    text_size: str | None = None   # one of TEXT_SIZES (font=\small), None: the slide's size
+    text_spread: float | None = None  # line spacing (\linespread{1.5}), None: the font's own
+
+    def __post_init__(self) -> None:
+        if not self.text.strip():
+            raise ValueError("a text note needs text")
+
+    @property
+    def text_color(self) -> str | None:
+        """The text's color: the style's (the text menus read it as for other shapes)."""
+        return self.style.color
+
+    text_wrap = False               # it breaks only at its line breaks
+
+    @property
+    def box(self) -> tuple[float, float, float, float]:
+        """About where the text lies (mm), for picking it: half an em per character, 1.2 em per line, at its size."""
+        size = next((pt for name, _, pt in TEXT_SIZES if name == self.text_size), 10.0)
+        em = size * 25.4 / 72
+        lines = [line.strip() for line in self.text.split("\\\\")]
+        width = max(2.0, max(len(line) for line in lines) * 0.5 * em)
+        height = len(lines) * 1.2 * em * (self.text_spread or 1.0)
+        return self.x - width / 2, self.y - height / 2, self.x + width / 2, self.y + height / 2
+
+
+Shape = Union[Rect, Ellipse, Arrow, BlockArrow, TextNote]
+Item = Union[Rect, Ellipse, Arrow, BlockArrow, TextNote, Unknown]
+SHAPES = (Rect, Ellipse, Arrow, BlockArrow, TextNote)
 FILLED = (Rect, Ellipse, BlockArrow)        # the shapes that can be filled
 ROUNDED = (Rect, BlockArrow)                # the shapes that can have rounded corners
 

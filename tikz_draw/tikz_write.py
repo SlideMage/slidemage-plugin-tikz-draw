@@ -19,7 +19,7 @@ from __future__ import annotations
 import re
 from dataclasses import replace
 
-from .model import Arrow, BlockArrow, Drawing, Ellipse, Item, Rect, Unknown
+from .model import Arrow, BlockArrow, Drawing, Ellipse, Item, Rect, TextNote, Unknown
 
 COMMENT = "% TikZ drawing (the TikZ drawing plugin reads and writes this block; plain TikZ, edit freely)"
 OPTIONS = "remember picture, overlay,"
@@ -217,8 +217,18 @@ def label_node(arrow: Arrow) -> str:
     return f" node[{', '.join(opts)}] {{{arrow.text}}}"
 
 
+def note_command(note: TextNote) -> str:
+    """A text note's \\node: "\\node[black, align=center, font=\\small] at (40,30) {Text};"."""
+    opts = ([note.style.color] if note.style.color is not None else []) + ["align=center"]
+    if (font := font_option(note)) is not None:
+        opts.append(font)
+    return f"\\node[{', '.join(opts)}] at ({fmt(note.x)},{fmt(note.y)}) {{{note.text}}};"
+
+
 def draw_command(item: Item) -> str:
-    """The shape's \\draw command, without a reveal wrapper."""
+    """The shape's \\draw command (a text note's \\node), without a reveal wrapper."""
+    if isinstance(item, TextNote):
+        return note_command(item)
     opts = options(item)
     head = "\\draw" + (f"[{', '.join(opts)}]" if opts else "")
     # A shape another one is pinned to names its two points: (name-a) and (name-b), see model.Spot.

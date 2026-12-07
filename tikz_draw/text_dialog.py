@@ -19,10 +19,13 @@ class TextDialog(QDialog):
     spread: None or a line spacing factor). `side`: for a line's label, its LABEL_SIDES value; the dialog then asks
     where the label sits instead of whether it wraps, and side() gives the choice."""
 
-    def __init__(self, parent, text: str, colors: list, icon, color: str | None, size: str | None, wrap: bool,
+    def __init__(self, parent, text: str, colors: list, icon, color: str | None, size: str | None, wrap: bool | None,
                  spread: float | None = None, side: str | None = None) -> None:
+        """`wrap` None: text on its own (a text note), which neither wraps nor has a place."""
         super().__init__(parent)
-        self.setWindowTitle("Text in the shape" if side is None else "Text on the line")
+        self.setWindowTitle("Text" if wrap is None else "Text in the shape" if side is None else "Text on the line")
+        self._note = wrap is None
+        wrap = bool(wrap)
         self._icon = icon
         layout = QVBoxLayout(self)
         self.edit = QPlainTextEdit(text)
@@ -33,7 +36,8 @@ class TextDialog(QDialog):
         layout.addWidget(hint)
         form = QFormLayout()
         self.color = QComboBox()
-        self.color.addItem("Like the outline" if side is None else "Like the line", None)
+        self.color.addItem("The drawing's own" if self._note else "Like the outline" if side is None
+                           else "Like the line", None)
         for name, rgb, label in colors:
             self.color.addItem(icon(rgb), label, name)
             self.color.setItemData(self.color.count() - 1, name, Qt.ItemDataRole.ToolTipRole)
@@ -68,7 +72,9 @@ class TextDialog(QDialog):
             self.place.addItem(label, key)
         self.place.setCurrentIndex(max(0, self.place.findData(side)))
         self.place.setToolTip("Beside the line: left of its direction, above a line drawn left to right")
-        if side is None:
+        if self._note:              # text on its own breaks only at its line breaks
+            pass
+        elif side is None:
             form.addRow("", self.wrap)
         else:                       # a label never wraps: where it sits instead
             self.wrap.setChecked(False)
