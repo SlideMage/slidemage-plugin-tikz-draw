@@ -63,7 +63,21 @@ def options(item: Item) -> list[str]:
             found.append(f"fill opacity={fmt(style.fill_opacity)}")
     if style.rounded is not None:
         found.append(f"rounded corners={fmt(style.rounded)}mm")
-    return found + list(style.extra)
+    return found + list(style.extra) + ([turn_option(item)] if getattr(item, "rotate", 0) else [])
+
+
+def center(item: Item) -> tuple[float, float]:
+    """The middle of a box (mm), a text note's point: what a shape turns about."""
+    if isinstance(item, TextNote):
+        return item.x, item.y
+    left, top, right, bottom = item.box
+    return (left + right) / 2, (top + bottom) / 2
+
+
+def turn_option(item: Item) -> str:
+    """A turned shape's option: "rotate around={30:(50,40)}", about its center."""
+    cx, cy = center(item)
+    return f"rotate around={{{fmt(item.rotate)}:({fmt(cx)},{fmt(cy)})}}"
 
 
 # The ellipse between the corners \\p1 and \\p2 of a "let" path, its radii half the box (TeX points, with units).
@@ -177,6 +191,8 @@ def text_tail(item: Item, first: str, second: str) -> str:
         opts.append("text opacity=1")
     if item.text_color is not None:
         opts.append(f"text={item.text_color}")
+    if getattr(item, "rotate", 0):              # the text turns with its shape
+        opts.append(f"rotate={fmt(item.rotate)}")
     font = (f"\\{item.text_size}" if item.text_size is not None else "") \
         + (f"\\linespread{{{fmt(item.text_spread)}}}\\selectfont" if item.text_spread is not None else "")
     if font:
@@ -195,7 +211,7 @@ def connector(arrow: Arrow) -> str:
     return f"to[bend {side}={fmt(abs(arrow.bend))}{loose}]"
 
 
-LABEL_PLACES = {"left": ["auto"], "right": ["auto", "swap"], "on": ["fill=c_canvas"]}
+LABEL_PLACES = {"above": ["sloped", "above"], "below": ["sloped", "below"], "on": ["sloped", "fill=c_canvas"]}
 
 
 def font_option(item: Item) -> str | None:
@@ -206,8 +222,8 @@ def font_option(item: Item) -> str | None:
 
 
 def label_node(arrow: Arrow) -> str:
-    """A line's label, written between its connector and its end: " node[midway, auto, align=center] {Text}" (the
-    other side adds "swap"; on the line, "fill=c_canvas" in place of "auto"); "" without a label."""
+    """A line's label, written between its connector and its end: " node[midway, sloped, above, align=center] {Text}"
+    ("below" below the line; on the line, "fill=c_canvas" in place of "above"); "" without a label."""
     if not arrow.text:
         return ""
     opts = ["midway", *LABEL_PLACES[arrow.label], "align=center"]
@@ -223,6 +239,8 @@ def note_command(note: TextNote) -> str:
     opts = ([note.style.color] if note.style.color is not None else []) + ["align=center"]
     if (font := font_option(note)) is not None:
         opts.append(font)
+    if note.rotate:
+        opts.append(f"rotate={fmt(note.rotate)}")
     return f"\\node[{', '.join(opts)}] at ({fmt(note.x)},{fmt(note.y)}) {{{note.text}}};"
 
 

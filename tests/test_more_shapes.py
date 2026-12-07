@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Stefan Palan
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""More shapes (user, 2026-12-07): a diamond and a triangle in a box, written as a closed path of their corners, and
-a Circle tool that always draws a circle."""
+"""More shapes (user, 2026-12-07): a diamond and a triangle in a box, written as a closed path of their corners. A
+circle is the Ellipse tool's with Shift (no tool of its own); the Ellipse and Diamond buttons show their shape."""
 from __future__ import annotations
 
 import pytest
@@ -70,12 +70,16 @@ def test_the_diamond_and_triangle_tools_draw_their_shape(overlay, key, outline):
     widget.grab()
 
 
-def test_the_circle_tool_draws_circles_by_drag_and_click(overlay):
+def test_a_circle_is_the_ellipse_tool_with_shift_and_the_buttons_show_their_shape(overlay):
     widget, host = overlay
-    QTest.keyClick(widget, Qt.Key.Key_C)
-    assert widget.tool == "circle"
-    drag(widget, px(20, 20), px(60, 30))
-    QTest.mouseClick(widget, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, px(100, 20))
-    first, second = drawing_of(host.text).items
-    assert isinstance(first, Ellipse) and first.rx == first.ry == 20
-    assert isinstance(second, Ellipse) and second.rx == second.ry
+    assert "circle" not in widget.tool_buttons
+    QTest.keyClick(widget, Qt.Key.Key_E)
+    assert widget.tool == "ellipse"
+    QTest.mousePress(widget, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.ShiftModifier, px(20, 20))
+    QTest.mouseMove(widget, px(60, 30))
+    QTest.mouseRelease(widget, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.ShiftModifier, px(60, 30))
+    shape, = drawing_of(host.text).items
+    assert isinstance(shape, Ellipse) and shape.rx == shape.ry
+    for tool in ("ellipse", "diamond"):
+        button = widget.tool_buttons[tool]
+        assert not button.text() and not button.icon().isNull(), tool

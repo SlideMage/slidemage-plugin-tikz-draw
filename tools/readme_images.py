@@ -49,7 +49,7 @@ def diagram() -> Drawing:
         Arrow(0, 0, 0, 0, fill, end="Stealth", pin1=Spot("tds1", "b", "m"), pin2=Spot("tds2", "a", "m")),
         Arrow(0, 0, 0, 0, fill, end="Stealth", pin1=Spot("tds2", "b", "m"), pin2=Spot("tds3", "a", "m"), text="yes"),
         Arrow(0, 0, 0, 0, fill, end="Stealth", pin1=Spot("tds2", "m", "b"), pin2=Spot("tds1", "m", "b"),
-              bend=-40, text="no"),
+              bend=40, text="no", label="below"),
         TextNote(130, 70, "\\textit{ship it}", Style("c_custom_red"), text_size="small"),
         Arrow(124, 68, 128, 55, Style("c_custom_red"), end="Stealth", bend=-30),
     ))
@@ -144,6 +144,7 @@ def picture(name: str, drawing: Drawing, select: list[int]) -> None:
         widget.select_more(select[1:])
     widget._sync_palette()
     QApplication.processEvents()
+    widget.steps_box.hide()         # offscreen, its row is laid out before its label has a size: left out
     widget.palette_box.adjustSize()
     widget._place_palette()
     QApplication.processEvents()

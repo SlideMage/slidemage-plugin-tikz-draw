@@ -34,7 +34,7 @@ from PySide6.QtWidgets import (QColorDialog, QDialog, QFrame, QGridLayout, QHBox
 
 from . import geometry as g, pins, spots
 from .model import (DASHES, DASH_LABELS, LABEL_SIDE_LABELS, LINE_SPREADS, TEXT_SIZES, dash_pattern, DEFAULT_COLOR, DEFAULT_THICKNESS, NEW_THICKNESS, FILLED, MENU_THICKNESSES, ROUNDED, TIP_LABELS, TIPS, Arrow,
-                    BlockArrow, Drawing, Ellipse, Pin, Rect, Spot, Style, TextNote, is_shape, line_width, reveal_for, width_pt)
+                    BlockArrow, Drawing, Ellipse, Pin, Rect, Spot, Style, TextNote, is_shape, line_width, reveal_for, turn_angle, width_pt)
 from .text_dialog import TextDialog
 from .tips import tip_shape
 from .source_block import BlockError, drawing_of, with_drawing
@@ -56,20 +56,21 @@ DEFAULT_COLORS = {
 # Role colors that are a background or follow the light/dark mode of a surface: not for lines on the slide.
 NOT_OFFERED = {"c_canvas", "c_card", "c_primary_white", "c_text_on_accent"}
 TOOLS = (("select", "near_me", "Select (V)", Qt.Key.Key_V), ("rect", "crop_square", "Rectangle (R)", Qt.Key.Key_R),
-         ("ellipse", "radio_button_unchecked", "Ellipse (E)", Qt.Key.Key_E),
-         ("circle", "panorama_fish_eye", "Circle (C): drag from one side of its box to the other", Qt.Key.Key_C),
-         ("diamond", "diamond", "Diamond (D)", Qt.Key.Key_D),
+         ("ellipse", "", "Ellipse (E); with Shift, a circle", Qt.Key.Key_E),
+         ("diamond", "", "Diamond (D)", Qt.Key.Key_D),
          ("triangle", "change_history", "Triangle (A)", Qt.Key.Key_A),
          ("line", "horizontal_rule", "Line (L); arrow tips from the tip menu", Qt.Key.Key_L),
          ("block", "forward", "Block arrow (B): drag from its tail to its point", Qt.Key.Key_B),
          ("text", "title", "Text (T): click where the text goes", Qt.Key.Key_T))
-KINDS = {"rect": Rect, "ellipse": Ellipse, "circle": Ellipse, "diamond": Rect, "triangle": Rect, "line": Arrow,
-         "block": BlockArrow, "text": TextNote}
+KINDS = {"rect": Rect, "ellipse": Ellipse, "diamond": Rect, "triangle": Rect, "line": Arrow, "block": BlockArrow,
+         "text": TextNote}
 TRANSPARENCIES = (0, 25, 50, 75)    # the fill menu's transparencies, in per cent
 ROUNDINGS = (1.0, 2.0, 3.0, 5.0)    # the corner menu's radii, in mm
 NO_TIPS = ("none", "none")      # a new line's tips (start, end)
 PASTE_OFFSET_MM = 5.0           # a shape pasted where its copy already lies moves this far right and down
 TIP_ICON_PX = 40                # the tip menu's icons, square, so a tip's shape shows
+TURN_STEP = 15.0                # degrees: the turning handle's steps with Shift
+TOOL_ICON_PX = 18               # a drawn tool icon, the size of the icon font's glyphs
 HIT_PX = 6          # how near the pointer must be to an outline or a handle, in pixels
 HANDLE_PX = 7       # a handle's side
 PIN_DOT_PX = 5      # a pinned end's dot
@@ -161,8 +162,10 @@ def tool_shape(tool: str, shape):
 
 
 def word_pinnable(shape) -> bool:
-    """Whether a box's sides pin to words: a rectangle's and an ellipse's do, a diamond's or triangle's not."""
-    return isinstance(shape, Ellipse) or (isinstance(shape, Rect) and shape.outline == "rectangle")
+    """Whether a box's sides pin to words: an upright rectangle's and ellipse's do, a diamond's, a triangle's or a
+    turned shape's not."""
+    return ((isinstance(shape, Ellipse) or (isinstance(shape, Rect) and shape.outline == "rectangle"))
+            and not shape.rotate)
 
 
 def default_shape(kind: type, x: float, y: float, style: Style, tips: tuple[str, str] = NO_TIPS):
@@ -199,8 +202,8 @@ def read_clipboard(text: str) -> tuple[list, list[tuple[str, str]]]:
 
 def guide_box(shape) -> tuple[float, float, float, float]:
     """The box whose edges and middle line up with others while dragging: a text's point only (its box is a guess
-    at what LaTeX sets)."""
-    return (shape.x, shape.y, shape.x, shape.y) if isinstance(shape, TextNote) else shape.box
+    at what LaTeX sets), all a turned shape covers."""
+    return (shape.x, shape.y, shape.x, shape.y) if isinstance(shape, TextNote) else g.outer_box(shape)
 
 
 def pasted(drawing: Drawing, shapes: list, colors: list[tuple[str, str]], keep_reveal: bool) -> Drawing:
@@ -396,6 +399,9 @@ class DrawOverlay(QWidget):
         self.tool_buttons = {}
         for key, icon, tip, _ in TOOLS:
             button = self.host.IconButton(icon, tip)
+            if not icon:                    # the icon font has no ellipse or rhombus: the shape, drawn
+                button.setIcon(self._tool_icon(key))
+                button.setIconSize(QSize(TOOL_ICON_PX, TOOL_ICON_PX))
             button.clicked.connect(lambda _=False, key=key: self.set_tool(key))
             row.addWidget(button)
             self.tool_buttons[key] = button
@@ -617,6 +623,26 @@ class DrawOverlay(QWidget):
         menu.addSeparator()
         menu.addAction("Other…", self._other_rounding).setToolTip("Any corner radius, in mm")
         return menu
+
+    def _tool_icon(self, tool: str) -> QIcon:
+        """A tool's shape as its button's icon, an outline in the text color like the icon font's glyphs: a flat
+        ellipse, or a diamond standing on its point."""
+        scale = 3                           # drawn large, so it stays sharp on high-density screens
+        side = TOOL_ICON_PX * scale
+        pixmap = QPixmap(side, side)
+        pixmap.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(QPen(QColor(self.host.theme().text), 1.8 * scale, Qt.PenStyle.SolidLine,
+                            Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.MiterJoin))
+        m = 2.0 * scale                     # the margin, as the font's glyphs leave one
+        if tool == "ellipse":
+            painter.drawEllipse(QRectF(m, side * 0.25, side - 2 * m, side * 0.5))
+        else:
+            c = side / 2
+            painter.drawPolygon([QPointF(c, m), QPointF(side - m, c), QPointF(c, side - m), QPointF(m, c)])
+        painter.end()
+        return QIcon(pixmap)
 
     def _dash_icon(self, dash: str | None) -> QIcon:
         """A short line in the pattern `dash`, in the text color."""
@@ -1448,6 +1474,27 @@ class DrawOverlay(QWidget):
             action.setEnabled(count > 2)
         return menu
 
+    def turn_by(self, degrees: float | None) -> None:
+        """Turn the selected shapes that can turn by `degrees` (counterclockwise as seen) about their centers; None
+        sets them upright. A turned shape's pinned sides come off (lines pinned to its other points too, by tidy)."""
+        def change(shape):
+            if not isinstance(shape, (Rect, Ellipse, TextNote)):
+                return shape
+            if isinstance(shape, (Rect, Ellipse)) and degrees is not None:
+                shape = replace(shape, side_pins=(None,) * 4)
+            return replace(shape, rotate=0.0 if degrees is None else turn_angle(shape.rotate + degrees))
+        self._commit_all(change)
+
+    def rotate_menu(self) -> QMenu:
+        """Turn the selected shapes: a quarter turn either way, or upright again."""
+        menu = self._menu()
+        for label, degrees, tip in (("Turn left 90°", 90.0, "A quarter turn counterclockwise"),
+                                    ("Turn right 90°", -90.0, "A quarter turn clockwise"),
+                                    ("Upright", None, "Not turned (rotate around removed)")):
+            action = menu.addAction(label, lambda degrees=degrees: self.turn_by(degrees))
+            action.setToolTip(tip + "; or drag the round handle above the shape (Shift: in steps of 15°)")
+        return menu
+
     def straighten(self) -> None:
         """Make the selected bent line straight."""
         self._restyle(lambda shape: replace(shape, bend=0.0, looseness=1.0) if isinstance(shape, Arrow) else shape)
@@ -1489,6 +1536,10 @@ class DrawOverlay(QWidget):
                 menu.addMenu(sub)
             if isinstance(shape, Arrow) and shape.bend:
                 menu.addAction("Straighten", self.straighten).setToolTip("Make the bent line straight again")
+            if isinstance(shape, (Rect, Ellipse, TextNote)):
+                sub = self.rotate_menu()
+                sub.setTitle("Rotate")
+                menu.addMenu(sub)
             if isinstance(shape, TEXTED):
                 menu.addSeparator()
                 menu.addAction("Text…", self.edit_text).setToolTip("The text, its color, size, wrapping and spacing")
@@ -1513,12 +1564,12 @@ class DrawOverlay(QWidget):
         return menu
 
     def label_side_menu(self) -> QMenu:
-        """Where the selected line's label sits: beside it, on the other side, or on the line."""
+        """Where the selected line's label sits: above it, below it, or on the line."""
         menu = self._menu()
         shape = self.selected_shape()
         current = shape.label if isinstance(shape, Arrow) else None
-        tips = {"left": "Left of the line's direction: above a line drawn left to right (TikZ's auto)",
-                "right": "Right of the line's direction (auto, swap)",
+        tips = {"above": "Turned to the line's slope, above it (sloped, above)",
+                "below": "Turned to the line's slope, below it (sloped, below)",
                 "on": "Across the line, over a patch of the slide's background"}
         for side, label in LABEL_SIDE_LABELS.items():
             action = menu.addAction(label, lambda side=side: self.set_text_style(side=side))
@@ -1669,10 +1720,13 @@ class DrawOverlay(QWidget):
             return self.drag[1], self.drag[-1]
         if what == "create":
             kind, (x1, y1), tool = self.drag[1], self.drag[2], self.drag[3]
-            if shift or tool == "circle":
+            if shift:
                 x, y = g.constrained(x1, y1, x, y, kind)
             shape = tool_shape(tool, new_shape(kind, x1, y1, x, y, self.style, self.tips))
             return None, shape if free else g.snapped(shape)
+        if what == "handle" and self.drag[2] == "rotate":       # Shift: in steps of 15 degrees
+            index, _, shape = self.drag[1:]
+            return index, replace(shape, rotate=g.rotation_for(shape, x, y, TURN_STEP if shift else 1.0))
         if what == "handle":
             index, handle, shape = self.drag[1:]
             self.hover_word = None
@@ -1696,7 +1750,8 @@ class DrawOverlay(QWidget):
                 fixed = (shape.x2, shape.y2) if handle == "start" else (shape.x1, shape.y1)
                 x, y = g.constrained(fixed[0], fixed[1], x, y, Arrow)
             moved = g.drag_handle(shape, handle, x, y)
-            return index, moved if free else g.snapped(moved)
+            turned = bool(getattr(shape, "rotate", 0))      # its corners are off the grid anyway
+            return index, moved if free or turned else g.snapped(moved)
         index, (x0, y0), shape = self.drag[1:]
         dx, dy = x - x0, y - y0
         if not free:
@@ -1785,8 +1840,9 @@ class DrawOverlay(QWidget):
         left, top = page.to_mm(rect.left(), rect.top())
         right, bottom = page.to_mm(rect.right(), rect.bottom())
         inside = [i for i, s in self.shown_shapes(self.page.step if self.page else None)
-                  if (shown := self.resolved(s)) is not None and left <= shown.box[0] and top <= shown.box[1]
-                  and shown.box[2] <= right and shown.box[3] <= bottom]
+                  if (shown := self.resolved(s)) is not None and left <= g.outer_box(shown)[0]
+                  and top <= g.outer_box(shown)[1] and g.outer_box(shown)[2] <= right
+                  and g.outer_box(shown)[3] <= bottom]
         if not add:
             self.selected = None
         if inside:
@@ -1852,9 +1908,6 @@ class DrawOverlay(QWidget):
             point = self._mm(event)
             if point is None or math.hypot(point[0] - x1, point[1] - y1) < CLICK_MM:
                 shape = g.snapped(tool_shape(drag[3], default_shape(drag[1], x1, y1, self.style, self.tips)))
-                if drag[3] == "circle":         # as wide as the default shape is high
-                    side = DEFAULT_SIZE[1]
-                    shape = g.snapped(new_shape(Ellipse, x1, y1, x1 + side, y1 + side, self.style))
             self.commit(lambda d: d.adding(shape), lambda d: len(d.items) - 1)
         elif shape != self.drawing.items[index]:
             original = drag[-1]
@@ -1979,8 +2032,24 @@ class DrawOverlay(QWidget):
             painter.drawRect(self.band)
         painter.end()
 
+    def _turning(self, painter: QPainter, page: g.PageMap, shape) -> bool:
+        """For a turned shape: save the painter and turn it about the shape's center (the caller paints the shape
+        upright, then restores); False for an upright one."""
+        if not getattr(shape, "rotate", 0):
+            return False
+        cx, cy = page.to_px(*g.center(shape))
+        painter.save()
+        painter.translate(cx, cy)
+        painter.rotate(-shape.rotate)       # Qt turns clockwise as seen, TikZ counterclockwise
+        painter.translate(-cx, -cy)
+        return True
+
     def _paint_frame(self, painter: QPainter, page: g.PageMap, shape) -> None:
         """A dashed frame around a selected shape that is not the one with handles."""
+        if self._turning(painter, page, shape):
+            self._paint_frame(painter, page, g.upright(shape))
+            painter.restore()
+            return
         left, top, right, bottom = shape.box
         x1, y1 = page.to_px(left, top)
         x2, y2 = page.to_px(right, bottom)
@@ -1989,6 +2058,10 @@ class DrawOverlay(QWidget):
         painter.drawRect(QRectF(x1 - 3, y1 - 3, x2 - x1 + 6, y2 - y1 + 6))
 
     def _paint_shape(self, painter: QPainter, page: g.PageMap, shape, alpha: int) -> None:
+        if self._turning(painter, page, shape):
+            self._paint_shape(painter, page, g.upright(shape), alpha)
+            painter.restore()
+            return
         theme = self.host.theme()
         color = paint_color(shape.style.color, self.drawing, theme.text, self.page)
         color.setAlpha(alpha)
@@ -2088,9 +2161,11 @@ class DrawOverlay(QWidget):
         layout.draw(painter, QPointF(cx - w / 2, cy - top / 2))
         painter.restore()
 
-    def label_box(self, page: g.PageMap, shape: Arrow, font) -> tuple[QRectF, list[str], float]:
-        """Where a line's label is painted (px), its lines and their pitch: halfway along the line, its nearest edge
-        TikZ's inner sep (a third of an em) left or right of the line's direction, or centered on the line."""
+    def label_box(self, page: g.PageMap, shape: Arrow, font) -> tuple[QRectF, float, list[str], float]:
+        """Where a line's label is painted (px), the angle it is turned by (degrees, clockwise), its lines and their
+        pitch. The box is the label's before turning, about its center: halfway along the line, turned to the line's
+        slope as TikZ's "sloped" does (never upside down), its nearest edge TikZ's inner sep (a third of an em, on both
+        sides of the text) above or below the line, or centered on the line."""
         lines = tex_to_text(shape.text).split("\n")
         metrics = QFontMetricsF(font)
         pitch = metrics.lineSpacing() * (shape.text_spread or 1.0)
@@ -2099,15 +2174,15 @@ class DrawOverlay(QWidget):
         mx, my = page.to_px(*shape.middle)
         x1, y1 = page.to_px(shape.x1, shape.y1)
         x2, y2 = page.to_px(shape.x2, shape.y2)
-        length = math.hypot(x2 - x1, y2 - y1)
-        nx, ny = ((y2 - y1) / length, -(x2 - x1) / length) if length else (0.0, -1.0)   # left of the direction
-        if shape.label == "right":
-            nx, ny = -nx, -ny
+        dx, dy = x2 - x1, y2 - y1
+        if dx < 0:                                  # turned the other way round, so it reads left to right
+            dx, dy = -dx, -dy
+        angle = math.degrees(math.atan2(dy, dx)) if dx or dy else 0.0
         if shape.label != "on":
-            gap = font.pixelSize() / 3 * 2          # inner sep on both sides of the text: a third of an em each
-            reach = abs(nx) * w / 2 + abs(ny) * h / 2 + gap
-            mx, my = mx + nx * reach, my + ny * reach
-        return QRectF(mx - w / 2, my - h / 2, w, h), lines, pitch
+            up = (math.sin(math.radians(angle)), -math.cos(math.radians(angle)))    # the label's up, on the page
+            reach = (h / 2 + font.pixelSize() / 3 * 2) * (1 if shape.label == "above" else -1)
+            mx, my = mx + up[0] * reach, my + up[1] * reach
+        return QRectF(mx - w / 2, my - h / 2, w, h), angle, lines, pitch
 
     def _text_font(self, painter: QPainter, page: g.PageMap, shape):
         font = painter.font()
@@ -2151,8 +2226,12 @@ class DrawOverlay(QWidget):
         font.setPixelSize(max(6, round(size_pt * page.rect[2] / page.size_pt[0])))
         if shape.text_color is not None:
             color = QColor(paint_color(shape.text_color, self.drawing, self.host.theme().text, self.page))
-        box, lines, pitch = self.label_box(page, shape, font)
+        box, angle, lines, pitch = self.label_box(page, shape, font)
         painter.save()
+        center = box.center()
+        painter.translate(center)
+        painter.rotate(angle)
+        box = box.translated(-center)
         if shape.label == "on":             # the slide's background under the text, as fill=c_canvas
             pad = font.pixelSize() / 3
             painter.fillRect(box.adjusted(-pad, -pad, pad, pad),
@@ -2201,12 +2280,23 @@ class DrawOverlay(QWidget):
 
     def _paint_handles(self, painter: QPainter, page: g.PageMap, shape) -> None:
         theme = self.host.theme()
-        if isinstance(shape, TextNote):         # no handles: a dashed frame says it is selected
+        turn = g.rotate_handle(shape)
+        if turn is not None:                    # the turning handle: a ring on a stem from the top's middle
+            left, top, right, bottom = shape.box
+            stem = g.turned_point(((left + right) / 2, top), shape)
+            painter.setPen(QPen(QColor(theme.selection), 1))
+            painter.drawLine(QPointF(*page.to_px(*stem)), QPointF(*page.to_px(*turn)))
+            painter.setBrush(QColor(theme.surface))
+            painter.drawEllipse(QPointF(*page.to_px(*turn)), HANDLE_PX / 2 + 1, HANDLE_PX / 2 + 1)
+        if isinstance(shape, TextNote):         # no other handles: a dashed frame says it is selected
             pen = QPen(QColor(theme.selection), 1, Qt.PenStyle.DashLine)
             painter.setPen(pen)
             painter.setBrush(Qt.BrushStyle.NoBrush)
+            turning = self._turning(painter, page, shape)
             box = self.note_box(page, shape, self._text_font(painter, page, shape))[0]
             painter.drawRect(box.adjusted(-3, -2, 3, 2))
+            if turning:
+                painter.restore()
             return
         painter.setPen(QPen(QColor(theme.selection), 1))
         painter.setBrush(QColor(theme.surface))

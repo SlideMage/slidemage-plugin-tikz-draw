@@ -195,13 +195,37 @@ def text_key(shape) -> tuple:
 OUTLINES = ("rectangle", "diamond", "triangle")
 
 
+def turned(point: tuple[float, float], about: tuple[float, float], angle: float) -> tuple[float, float]:
+    """The point (mm, y down) turned `angle` degrees about `about`, counterclockwise as seen, as TikZ's rotate turns
+    it (the picture's y axis points down the page)."""
+    if not angle:
+        return point
+    c, s = math.cos(math.radians(angle)), math.sin(math.radians(angle))
+    dx, dy = point[0] - about[0], point[1] - about[1]
+    return about[0] + dx * c + dy * s, about[1] - dx * s + dy * c
+
+
+def turn_angle(angle: float) -> float:
+    """An angle in degrees as the editor keeps it: in (-180, 180], to 0.1 degree."""
+    angle = round(angle % 360, 1)
+    return angle - 360 if angle > 180 else angle + 0.0
+
+
+def _check_turn(shape) -> None:
+    if not -180 < shape.rotate <= 180:
+        raise ValueError(f"a rotation must be in (-180, 180]: {shape.rotate!r}")
+    if shape.rotate and any(getattr(shape, "side_pins", ())):
+        raise ValueError("a turned shape's sides cannot be pinned")
+
+
 @dataclass(frozen=True)
 class Rect:
     """A rectangle between corners (x1, y1) and (x2, y2). `side_pins` (left, top, right, bottom) pins a side to a
     node: x1, y1, x2, y2 are then the left, top, right and bottom sides, and a pinned one is only where the editor
     last showed it (not compared, not written). `outline` "diamond" or "triangle" draws that shape in the box instead
     (corners in the middles of its sides; a triangle's point at the top middle), as a closed path of its corners; such
-    a shape has no pinned sides."""
+    a shape has no pinned sides. `rotate` turns it about its center (degrees, counterclockwise as seen; TikZ's
+    rotate around), its text with it; a turned shape has no pinned sides either."""
 
     x1: float
     y1: float
@@ -218,19 +242,21 @@ class Rect:
     text_spread: float | None = None  # line spacing (\linespread{1.5}), None: the font's own
     name: str | None = None       # set while another shape's end is pinned to one of its points: "tds1"
     outline: str = "rectangle"    # one of OUTLINES
+    rotate: float = 0.0           # degrees about the center, counterclockwise as seen
 
     def __post_init__(self) -> None:
         if self.outline not in OUTLINES:
             raise ValueError(f"unknown outline {self.outline!r}")
         if self.outline != "rectangle" and any(self.side_pins):
             raise ValueError("only a rectangle's sides can be pinned")
+        _check_turn(self)
 
     def _sides(self) -> tuple[float, float, float, float]:
         return self.x1, self.y1, self.x2, self.y2
 
     def _key(self) -> tuple:
         free = tuple(None if pin is not None else value for value, pin in zip(self._sides(), self.side_pins))
-        return free, self.style, self.reveal, self.side_pins, self.name, self.outline, *text_key(self)
+        return free, self.style, self.reveal, self.side_pins, self.name, self.outline, self.rotate, *text_key(self)
 
     @property
     def corners(self) -> list[tuple[float, float]] | None:
@@ -261,7 +287,8 @@ class Rect:
 @dataclass(frozen=True)
 class Ellipse:
     """An ellipse around (cx, cy). `side_pins` (left, top, right, bottom) pins a side of its box to a node; a pinned
-    side is only where the editor last showed it (not compared, not written)."""
+    side is only where the editor last showed it (not compared, not written). `rotate` turns it about its center, as
+    a Rect's does."""
 
     cx: float
     cy: float
@@ -277,13 +304,17 @@ class Ellipse:
     text_wrap: bool = True         # wrap at the shape's width (text width=...), else only at line breaks
     text_spread: float | None = None  # line spacing (\linespread{1.5}), None: the font's own
     name: str | None = None       # set while another shape's end is pinned to one of its points: "tds1"
+    rotate: float = 0.0           # degrees about the center, counterclockwise as seen
+
+    def __post_init__(self) -> None:
+        _check_turn(self)
 
     def _sides(self) -> tuple[float, float, float, float]:
         return self.box
 
     def _key(self) -> tuple:
         free = tuple(None if pin is not None else value for value, pin in zip(self._sides(), self.side_pins))
-        return free, self.style, self.reveal, self.side_pins, self.name, *text_key(self)
+        return free, self.style, self.reveal, self.side_pins, self.name, self.rotate, *text_key(self)
 
     def __eq__(self, other) -> bool:
         """Equal when written alike: a pinned side's place does not count, a free side's does."""
@@ -299,10 +330,10 @@ class Ellipse:
         return self.cx - self.rx, self.cy - self.ry, self.cx + self.rx, self.cy + self.ry
 
 
-# Where a line's label sits: left of the line's direction (TikZ's "auto": above a line drawn left to right), right of
-# it ("auto, swap"), or on the line, over a patch of the slide's background ("fill=c_canvas").
-LABEL_SIDES = ("left", "right", "on")
-LABEL_SIDE_LABELS = {"left": "Beside the line", "right": "On the other side", "on": "On the line"}
+# Where a line's label sits, turned to the line's slope (TikZ's "sloped", never upside down): above the line, below
+# it, or on the line, over a patch of the slide's background ("fill=c_canvas").
+LABEL_SIDES = ("above", "below", "on")
+LABEL_SIDE_LABELS = {"above": "Above the line", "below": "Below the line", "on": "On the line"}
 
 
 # Where on a named node an arrow end may sit: TikZ's compass anchors and "center". An end pinned to a node with no
@@ -396,7 +427,7 @@ class Arrow:
     text_size: str | None = None   # one of TEXT_SIZES (font=\\small), None: the slide's size
     text_wrap: bool = False        # a label never wraps: it breaks only at its line breaks (kept for the text dialog)
     text_spread: float | None = None  # line spacing (\linespread{1.5}), None: the font's own
-    label: str = "left"           # where the label sits: one of LABEL_SIDES
+    label: str = "above"          # where the label sits: one of LABEL_SIDES
 
     def __post_init__(self) -> None:
         for tip in (self.start, self.end):
@@ -603,7 +634,8 @@ class Unknown:
 @dataclass(frozen=True)
 class TextNote:
     """Text on its own, centered on (x, y): written as "\\node[align=center] at (x,y) {Text};". Its color is the
-    style's (the color menu's, like a line's); it breaks only at its line breaks."""
+    style's (the color menu's, like a line's); it breaks only at its line breaks. `rotate` turns it about its point
+    (rotate=..., degrees, counterclockwise as seen)."""
 
     x: float
     y: float
@@ -613,10 +645,12 @@ class TextNote:
     line: str | None = field(default=None, compare=False)    # as read; written back while it still reads as this
     text_size: str | None = None   # one of TEXT_SIZES (font=\small), None: the slide's size
     text_spread: float | None = None  # line spacing (\linespread{1.5}), None: the font's own
+    rotate: float = 0.0           # degrees about its point, counterclockwise as seen
 
     def __post_init__(self) -> None:
         if not self.text.strip():
             raise ValueError("a text note needs text")
+        _check_turn(self)
 
     @property
     def text_color(self) -> str | None:

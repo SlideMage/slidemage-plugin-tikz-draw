@@ -44,7 +44,7 @@ SPOT_MID_RE = re.compile(rf"\(\s*\$\s*\(\s*{SPOT_POINT}\s*\)\s*!\s*0?\.5\s*!\s*\
 ENDS_RE = re.compile(r"(\((?:[^()]|\([^()]*\))*\))\s*(?:--|to\s*\[([^\[\]]*)\])\s*(\((?:[^()]|\([^()]*\))*\))\s*\Z")
 # A text note: "\node[black, align=center, font=\small] at (40,30) {Text};".
 NOTE_RE = re.compile(rf"\\node\s*\[([^\[\]]*)\]\s*at\s*{POINT}\s*\{{(.*)\}}\s*;\s*\Z")
-# A line with a label:"(a) -- node[midway, auto, align=center] {Text} (b)", the connector may be a "to[...]".
+# A line with a label: "(a) -- node[midway, sloped, above, align=center] {Text} (b)", the connector may be a "to[...]".
 LABEL_RE = re.compile(r"(\((?:[^()]|\([^()]*\))*\))\s*(--|to\s*\[[^\[\]]*\])\s*node\s*\[([^\[\]]*)\]\s*\{(.*)\}\s*"
                       r"(\((?:[^()]|\([^()]*\))*\))\s*\Z")
 # A bent line's options: "bend left", "bend right=45", "looseness=1.5".
@@ -54,6 +54,9 @@ DEFAULT_BEND = 30.0         # TikZ's "bend left" without an angle
 NODE_RE = re.compile(r"\(\s*([A-Za-z][\w-]*)\s*(?:\.\s*(" + "|".join(sorted(ANCHORS, key=len, reverse=True))
                      + r"))?\s*\)\Z")
 POINT_RE = re.compile(rf"{POINT}\Z")
+# A turned shape's option: "rotate around={30:(50,40)}"; a text note's or a shape text's: "rotate=30".
+TURN_AROUND_RE = re.compile(rf"rotate around\s*=\s*\{{\s*({NUMBER})\s*:\s*{POINT}\s*\}}\Z")
+TURN_RE = re.compile(rf"rotate\s*=\s*({NUMBER})\Z")
 ELLIPSE_OPTS_RE = re.compile(rf"{POINT}\s*ellipse\s*\[(.*)\]\s*\Z")
 ELLIPSE_AND_RE = re.compile(rf"{POINT}\s*ellipse\s*\(\s*{LENGTH}\s+and\s+{LENGTH}\s*\)\s*\Z")
 CIRCLE_OPTS_RE = re.compile(rf"{POINT}\s*circle\s*\[\s*radius\s*=\s*{LENGTH}\s*\]\s*\Z")
@@ -307,8 +310,11 @@ def _note(command: str, reveal: Reveal | None, line: str) -> TextNote | None:
         return None
     found = _text_options(match.group(1))
     x, y = _point(match.groups(), 1)
+    turns = [float(m.group(1)) for o in options if (m := TURN_RE.fullmatch(o))]
+    if len(turns) > 1 or (turns and not -180 < turns[0] <= 180):
+        return None
     note = TextNote(x, y, text, Style(colors[0] if colors else None), reveal, line, text_size=found["text_size"],
-                    text_spread=found["text_spread"])
+                    text_spread=found["text_spread"], rotate=turns[0] if turns else 0.0)
     if sorted(_squeezed(o) for o in options) != sorted(_squeezed(o) for o in split_options(
             _draw_parts_note(note_command(note)))):
         return None             # options the editor does not write: kept as written
@@ -332,7 +338,9 @@ def _shape(command: str, reveal: Reveal | None, line: str) -> Item | None:
     if named is None:
         return None
     path, name = named
-    shape = _unnamed_shape(opts, path, reveal, line)
+    shape = _turned(opts, path, reveal, line)
+    if shape is None:
+        shape = _unnamed_shape(opts, path, reveal, line)
     if shape is not None and name is not None:
         shape = replace(shape, name=name)
     if shape is not None and text is not None:
@@ -343,6 +351,24 @@ def _shape(command: str, reveal: Reveal | None, line: str) -> Item | None:
         if _squeezed(draw_command(shape)).find(_squeezed(tail)) < 0:
             return None             # a node not where or how the editor writes it: kept as written
     return shape
+
+
+def _turned(opts: list[str], path: str, reveal: Reveal | None, line: str) -> Item | None:
+    """A box turned about its center (tikz_write.turn_option), None when it is not one: without the option, turned
+    about another point, or a shape that does not turn (its option is then kept as written)."""
+    turns = [(k, m) for k, o in enumerate(opts) if (m := TURN_AROUND_RE.fullmatch(o))]
+    if len(turns) != 1:
+        return None
+    k, match = turns[0]
+    angle = float(match.group(1))
+    shape = _unnamed_shape(opts[:k] + opts[k + 1:], path, reveal, line)
+    if not isinstance(shape, (Rect, Ellipse)) or any(shape.side_pins) or not -180 < angle <= 180:
+        return None
+    left, top, right, bottom = shape.box
+    about = _point(match.groups(), 1)
+    if abs(about[0] - (left + right) / 2) > 0.001 or abs(about[1] - (top + bottom) / 2) > 0.001:
+        return None
+    return replace(shape, rotate=angle)
 
 
 def _squeezed(text: str) -> str:
@@ -394,7 +420,7 @@ def _labeled(opts: list[str], path: str, reveal: Reveal | None, line: str) -> It
     if not isinstance(arrow, Arrow):
         return None
     options = split_options(match.group(3))
-    side = "on" if "fill=c_canvas" in options else "right" if "swap" in options else "left"
+    side = "on" if "fill=c_canvas" in options else "below" if "below" in options else "above"
     found = _text_options(match.group(3))
     found["text_wrap"] = False
     arrow = replace(arrow, text=text, label=side, **found)

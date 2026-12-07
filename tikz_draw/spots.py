@@ -12,22 +12,32 @@ from __future__ import annotations
 import re
 from dataclasses import replace
 
-from .model import Arrow, BlockArrow, Drawing, Ellipse, Rect, Reveal, Spot
+from .model import Arrow, BlockArrow, Drawing, Ellipse, Rect, Reveal, Spot, turned
 
 BOX_CODES = tuple((x, y) for y in ("a", "m", "b") for x in ("a", "m", "b"))      # corners, middles, center
 LINE_CODES = (("a", "a"), ("m", "m"), ("b", "b"))                                 # ends and middle
 # A diamond's corners and center; a triangle's corners, the middle of its base and its box's center.
 OUTLINE_CODES = {"diamond": (("m", "a"), ("b", "m"), ("m", "b"), ("a", "m"), ("m", "m")),
                  "triangle": (("m", "a"), ("b", "b"), ("m", "b"), ("a", "b"), ("m", "m"))}
+# A turned rectangle's two named corners and its center (its other points are not where its corners' x and y
+# meet), a turned ellipse's or other outline's center.
+TURNED_CODES = (("a", "a"), ("m", "m"), ("b", "b"))
+TURNED_CENTER = (("m", "m"),)
 ENDS = (Arrow, BlockArrow)                                                         # what can be pinned to a spot
 
 
 def points(shape) -> tuple[tuple[float, float], tuple[float, float]]:
-    """A shape's points a and b (mm), as it writes them: a box's first and second corner, a line's start and end."""
+    """A shape's points a and b (mm), as it writes them: a box's first and second corner, a line's start and end;
+    a turned box's turned with it, as TikZ names them."""
     if isinstance(shape, Ellipse):
         left, top, right, bottom = shape.box
-        return (left, top), (right, bottom)
-    return (shape.x1, shape.y1), (shape.x2, shape.y2)
+        a, b = (left, top), (right, bottom)
+    else:
+        a, b = (shape.x1, shape.y1), (shape.x2, shape.y2)
+    if getattr(shape, "rotate", 0):
+        middle = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+        a, b = turned(a, middle, shape.rotate), turned(b, middle, shape.rotate)
+    return a, b
 
 
 def codes(shape) -> tuple[tuple[str, str], ...]:
@@ -37,6 +47,8 @@ def codes(shape) -> tuple[tuple[str, str], ...]:
         return LINE_CODES[::2]
     if not isinstance(shape, (Rect, Ellipse, Arrow, BlockArrow)):
         return ()                   # a text note has no points to pin to
+    if isinstance(shape, (Rect, Ellipse)) and shape.rotate:
+        return TURNED_CODES if isinstance(shape, Rect) and shape.outline == "rectangle" else TURNED_CENTER
     if isinstance(shape, Rect) and shape.outline != "rectangle":
         return OUTLINE_CODES[shape.outline]
     return BOX_CODES if isinstance(shape, (Rect, Ellipse)) else LINE_CODES
@@ -99,12 +111,15 @@ def tidy(drawing: Drawing) -> Drawing:
             if name in seen:
                 items[i] = replace(items[i], name=None)
             seen.add(name)
-    names = {items[i].name for i in shape_at if items[i].name}
-    # Ends pinned to a shape that is gone (deleted, or pasted from another slide), or to the shape itself.
+    named = {items[i].name: items[i] for i in shape_at if items[i].name}
+    names = set(named)
+    # Ends pinned to a shape that is gone (deleted, or pasted from another slide), to the shape itself, or to a point
+    # the shape no longer has (turned, its other points are gone).
     for i in shape_at:
         if isinstance(items[i], ENDS):
             own = items[i].name
-            items[i] = _freed(items[i], lambda p: p.name not in names or p.name == own)
+            items[i] = _freed(items[i], lambda p: p.name not in names or p.name == own
+                              or (p.x, p.y) not in codes(named[p.name]))
     # Every shape after the shapes it is pinned to; one caught in a loop is freed.
     for _ in range(len(items) ** 2 + 1):
         where = {item.name: k for k, item in enumerate(items) if getattr(item, "name", None)}
