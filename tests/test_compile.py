@@ -382,3 +382,21 @@ def test_bent_lines_compile_along_the_curve_the_editor_shows(render):
     word_end = pinned[3]
     shown = Arrow(30, 80, *word_end, bend=40)
     assert math.dist(cubic_point(*pinned, 0.5), shown.middle) < 0.3
+
+
+def test_line_labels_compile_beside_the_middle_on_their_side(render):
+    """A label beside a line (above one drawn left to right), on its other side, and on the line; a bent line's label
+    beside the top of its bulge."""
+    arrows = (Arrow(20, 40, 80, 40, text="Alpha"), Arrow(20, 60, 80, 60, text="Bravo", label="right"),
+              Arrow(20, 80, 80, 80, text="Charlie", label="on"), Arrow(100, 60, 150, 60, bend=60, text="Delta"))
+    (_, words), = render(with_drawing(SLIDE, Drawing(arrows)))
+    found = {w[4]: tuple(v * MM for v in w[:4]) for w in words}
+    x0, y0, x1, y1 = found["Alpha"]
+    assert abs((x0 + x1) / 2 - 50) < 1 and 37 < y1 < 40
+    x0, y0, x1, y1 = found["Bravo"]
+    assert abs((x0 + x1) / 2 - 50) < 1 and 60 < y0 < 63
+    x0, y0, x1, y1 = found["Charlie"]
+    assert abs((x0 + x1) / 2 - 50) < 1 and y0 < 80 < y1
+    x0, y0, x1, y1 = found["Delta"]
+    top = arrows[3].middle[1]
+    assert abs((x0 + x1) / 2 - 125) < 1 and top - 3 < y1 < top

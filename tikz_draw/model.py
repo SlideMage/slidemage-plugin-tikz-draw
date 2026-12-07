@@ -276,6 +276,12 @@ class Ellipse:
         return self.cx - self.rx, self.cy - self.ry, self.cx + self.rx, self.cy + self.ry
 
 
+# Where a line's label sits: left of the line's direction (TikZ's "auto": above a line drawn left to right), right of
+# it ("auto, swap"), or on the line, over a patch of the slide's background ("fill=c_canvas").
+LABEL_SIDES = ("left", "right", "on")
+LABEL_SIDE_LABELS = {"left": "Beside the line", "right": "On the other side", "on": "On the line"}
+
+
 # Where on a named node an arrow end may sit: TikZ's compass anchors and "center". An end pinned to a node with no
 # anchor ("(tdw1)") meets the node's border, as TikZ draws it.
 ANCHORS = ("north", "south", "east", "west", "north east", "north west", "south east", "south west", "center")
@@ -362,11 +368,19 @@ class Arrow:
     name: str | None = None       # set while another shape's end is pinned to one of its points: "tds1"
     bend: float = 0.0             # degrees, TikZ's "bend left" (positive) or "bend right" (negative); 0: straight
     looseness: float = 1.0        # TikZ's looseness of the bend (above 1 bulges further than a 90 degree bend)
+    text: str | None = None       # a label halfway along the line, as LaTeX (lines joined by \\\\ in TeX)
+    text_color: str | None = None  # the label's color (text=...), None: the line's
+    text_size: str | None = None   # one of TEXT_SIZES (font=\\small), None: the slide's size
+    text_wrap: bool = False        # a label never wraps: it breaks only at its line breaks (kept for the text dialog)
+    text_spread: float | None = None  # line spacing (\linespread{1.5}), None: the font's own
+    label: str = "left"           # where the label sits: one of LABEL_SIDES
 
     def __post_init__(self) -> None:
         for tip in (self.start, self.end):
             if tip not in TIPS:
                 raise ValueError(f"unknown arrow tip {tip!r}")
+        if self.label not in LABEL_SIDES:
+            raise ValueError(f"unknown label side {self.label!r}")
         if not -180 < self.bend < 180:
             raise ValueError(f"a bend is between -180 and 180 degrees: {self.bend!r}")
         if self.looseness <= 0:
@@ -385,7 +399,9 @@ class Arrow:
 
     def _key(self) -> tuple:
         bend = (self.bend, self.looseness) if self.bend else (0.0, 1.0)
-        return self.style, self.reveal, self.start, self.end, self.pin1, self.pin2, self.name, bend
+        label = (self.label,) if self.text else ()
+        return (self.style, self.reveal, self.start, self.end, self.pin1, self.pin2, self.name, bend,
+                *text_key(self), *label)
 
     def __hash__(self) -> int:
         return hash(self._key())

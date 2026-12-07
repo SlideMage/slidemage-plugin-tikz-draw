@@ -14,7 +14,7 @@ from dataclasses import dataclass, replace
 
 from .model import (ANCHORS, DASHES, TEXT_SIZE_NAMES, LINE_WIDTH_RE, THICKNESSES, TIPS, line_width, Arrow, BlockArrow, Drawing, Ellipse, Item,
                     Pin, Rect, Reveal, Spot, Style, Unknown, block_arrow_from)
-from .tikz_write import block_corners, draw_command
+from .tikz_write import block_corners, draw_command, label_node
 
 TO_MM = {"": 1.0, "mm": 1.0, "cm": 10.0, "in": 25.4, "bp": 25.4 / 72, "pt": 25.4 / 72.27}
 NUMBER = r"-?(?:\d+\.?\d*|\.\d+)"
@@ -42,6 +42,9 @@ SPOT_RE = re.compile(rf"\(\s*{SPOT_POINT}\s*\)\Z")
 SPOT_MID_RE = re.compile(rf"\(\s*\$\s*\(\s*{SPOT_POINT}\s*\)\s*!\s*0?\.5\s*!\s*\(\s*{SPOT_POINT}\s*\)\s*\$\s*\)\Z")
 # A line with an end on a named node: "(tdw1.south) -- (80,40)", "(a) -- (b.north east)".
 ENDS_RE = re.compile(r"(\((?:[^()]|\([^()]*\))*\))\s*(?:--|to\s*\[([^\[\]]*)\])\s*(\((?:[^()]|\([^()]*\))*\))\s*\Z")
+# A line with a label: "(a) -- node[midway, auto, align=center] {Text} (b)", the connector may be a "to[...]".
+LABEL_RE = re.compile(r"(\((?:[^()]|\([^()]*\))*\))\s*(--|to\s*\[[^\[\]]*\])\s*node\s*\[([^\[\]]*)\]\s*\{(.*)\}\s*"
+                      r"(\((?:[^()]|\([^()]*\))*\))\s*\Z")
 # A bent line's options: "bend left", "bend right=45", "looseness=1.5".
 BEND_RE = re.compile(rf"bend\s+(left|right)\s*(?:=\s*({NUMBER}))?\Z")
 LOOSENESS_RE = re.compile(rf"looseness\s*=\s*({NUMBER})\Z")
@@ -327,7 +330,35 @@ def _bend(options: str) -> tuple[float, float] | None:
     return bend, looseness if looseness is not None else 1.0
 
 
+def _labeled(opts: list[str], path: str, reveal: Reveal | None, line: str) -> Item | None:
+    """A line with a label node between its connector and its end (tikz_write.label_node), None when it is not
+    written the editor's way."""
+    match = LABEL_RE.match(path)
+    text = match.group(4)
+    depth = 0
+    for ch in text:
+        depth += {"{": 1, "}": -1}.get(ch, 0)
+        if depth < 0:
+            return None
+    if depth != 0 or not text.strip():
+        return None
+    arrow = _unnamed_shape(opts, f"{match.group(1)} {match.group(2)} {match.group(5)}", reveal, line)
+    if not isinstance(arrow, Arrow):
+        return None
+    options = split_options(match.group(3))
+    side = "on" if "fill=c_canvas" in options else "right" if "swap" in options else "left"
+    found = _text_options(match.group(3))
+    found["text_wrap"] = False
+    arrow = replace(arrow, text=text, label=side, **found)
+    written = f"node[{match.group(3)}] {{{text}}}"
+    if _squeezed(label_node(arrow)) != _squeezed(written):
+        return None             # a node the editor does not write: the line is kept as written
+    return arrow
+
+
 def _unnamed_shape(opts: list[str], path: str, reveal: Reveal | None, line: str) -> Item | None:
+    if LABEL_RE.match(path):
+        return _labeled(opts, path, reveal, line)
     ends = ENDS_RE.match(path)
     if ends is not None:
         first, second = _end(ends.group(1)), _end(ends.group(3))

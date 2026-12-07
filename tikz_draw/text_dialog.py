@@ -8,7 +8,7 @@ from PySide6.QtCore import QEvent, Qt
 from PySide6.QtWidgets import (QCheckBox, QColorDialog, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QLabel,
                                QPlainTextEdit, QVBoxLayout)
 
-from .model import LINE_SPREADS, TEXT_SIZES
+from .model import LABEL_SIDE_LABELS, LINE_SPREADS, TEXT_SIZES
 
 CUSTOM = "__custom__"
 
@@ -16,12 +16,13 @@ CUSTOM = "__custom__"
 class TextDialog(QDialog):
     """`colors`: the color menu's (name, "#rrggbb", label); `icon(rgb)`: a swatch. After exec, values() is (text as
     typed, color: None for the outline's, a name, or ("custom", "RRGGBB"), size: None or a TEXT_SIZES name, wrap,
-    spread: None or a line spacing factor)."""
+    spread: None or a line spacing factor). `side`: for a line's label, its LABEL_SIDES value; the dialog then asks
+    where the label sits instead of whether it wraps, and side() gives the choice."""
 
     def __init__(self, parent, text: str, colors: list, icon, color: str | None, size: str | None, wrap: bool,
-                 spread: float | None = None) -> None:
+                 spread: float | None = None, side: str | None = None) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Text in the shape")
+        self.setWindowTitle("Text in the shape" if side is None else "Text on the line")
         self._icon = icon
         layout = QVBoxLayout(self)
         self.edit = QPlainTextEdit(text)
@@ -32,7 +33,7 @@ class TextDialog(QDialog):
         layout.addWidget(hint)
         form = QFormLayout()
         self.color = QComboBox()
-        self.color.addItem("Like the outline", None)
+        self.color.addItem("Like the outline" if side is None else "Like the line", None)
         for name, rgb, label in colors:
             self.color.addItem(icon(rgb), label, name)
             self.color.setItemData(self.color.count() - 1, name, Qt.ItemDataRole.ToolTipRole)
@@ -62,7 +63,16 @@ class TextDialog(QDialog):
         self.wrap = QCheckBox("Wrap lines at the shape's width")
         self.wrap.setToolTip("Off: the text breaks only where you start a new line")
         self.wrap.setChecked(wrap)
-        form.addRow("", self.wrap)
+        self.place = QComboBox()
+        for key, label in LABEL_SIDE_LABELS.items():
+            self.place.addItem(label, key)
+        self.place.setCurrentIndex(max(0, self.place.findData(side)))
+        self.place.setToolTip("Beside the line: left of its direction, above a line drawn left to right")
+        if side is None:
+            form.addRow("", self.wrap)
+        else:                       # a label never wraps: where it sits instead
+            self.wrap.setChecked(False)
+            form.addRow("Place", self.place)
         layout.addLayout(form)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         buttons.accepted.connect(self.accept)
@@ -101,6 +111,10 @@ class TextDialog(QDialog):
         self.color.insertItem(index, self._icon("#" + rgb), f"Custom #{rgb}", ("custom", rgb))
         self.color.setCurrentIndex(index)
         self._last = index
+
+    def side(self) -> str:
+        """Where a line's label sits (LABEL_SIDES)."""
+        return self.place.currentData()
 
     def values(self) -> tuple:
         return (self.edit.toPlainText(), self.color.currentData(), self.size.currentData(), self.wrap.isChecked(),

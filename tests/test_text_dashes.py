@@ -117,7 +117,7 @@ def test_text_in_a_shape_from_the_button_or_a_double_click(drawn, monkeypatch):
     widget, host = drawn
     widget.selected = 1
     widget._sync_palette()
-    assert not widget.text_button.isVisibleTo(widget)              # a line has no text
+    assert widget.text_button.isVisibleTo(widget)                  # a line takes a label (2026-12-07)
     widget.selected = 0
     widget._sync_palette()
     assert widget.text_button.isVisibleTo(widget)
@@ -192,7 +192,7 @@ def test_the_context_menu_offers_what_the_shape_can_carry(drawn):
     widget.selected = 1                             # the line
     labels = titles(widget.context_menu())
     assert {"Line color", "Thickness", "Line style", "Arrow tips"} <= set(labels)
-    assert not {"Fill and transparency", "Corner rounding", "Text…"} & set(labels)
+    assert not {"Fill and transparency", "Corner rounding"} & set(labels) and "Text…" in labels    # a line: a label
     widget.selected = 0                             # the rectangle, no text yet
     labels = titles(widget.context_menu())
     assert {"Line color", "Thickness", "Line style", "Fill and transparency", "Corner rounding", "Text…"} <= set(labels)
