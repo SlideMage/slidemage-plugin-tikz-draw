@@ -8,6 +8,9 @@ millimeters from the page's top-left corner, which you can edit by hand; the nex
   drag (a block arrow from its tail to its point), or click for a default size. Positions snap to 0.5 mm; hold Shift for a square, a circle or a straight line, Alt to place freely.
 - **Change** a shape with Select (V): drag it to move it, drag a handle to resize it (past the opposite side
   it turns the box over), nudge it 1 mm with the arrow keys (5 mm with Shift), remove it with Delete.
+- **Label** a line: select it and press the Text button or double-click it. The label is written halfway along
+  the line as `node[midway, auto, align=center] {...}`; it sits beside the line, on its other side or on the line
+  (text dialog, or Label place in the right-click menu), with the text's color, size and line spacing.
 - **Curve** a line: drag the round handle in its middle sideways and the line bends into an arc, written as
   `(a) to[bend left=30] (b)` (`bend right`, and past 90 degrees a `looseness`). Drag it back onto the straight
   line, or pick Straighten in the right-click menu, to straighten it.

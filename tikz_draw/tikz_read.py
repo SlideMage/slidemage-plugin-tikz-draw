@@ -330,7 +330,7 @@ def _bend(options: str) -> tuple[float, float] | None:
     return bend, looseness if looseness is not None else 1.0
 
 
-def _labelled(opts: list[str], path: str, reveal: Reveal | None, line: str) -> Item | None:
+def _labeled(opts: list[str], path: str, reveal: Reveal | None, line: str) -> Item | None:
     """A line with a label node between its connector and its end (tikz_write.label_node), None when it is not
     written the editor's way."""
     match = LABEL_RE.match(path)
@@ -358,7 +358,7 @@ def _labelled(opts: list[str], path: str, reveal: Reveal | None, line: str) -> I
 
 def _unnamed_shape(opts: list[str], path: str, reveal: Reveal | None, line: str) -> Item | None:
     if LABEL_RE.match(path):
-        return _labelled(opts, path, reveal, line)
+        return _labeled(opts, path, reveal, line)
     ends = ENDS_RE.match(path)
     if ends is not None:
         first, second = _end(ends.group(1)), _end(ends.group(3))

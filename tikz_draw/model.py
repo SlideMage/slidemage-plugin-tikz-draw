@@ -369,7 +369,7 @@ class Arrow:
     bend: float = 0.0             # degrees, TikZ's "bend left" (positive) or "bend right" (negative); 0: straight
     looseness: float = 1.0        # TikZ's looseness of the bend (above 1 bulges further than a 90 degree bend)
     text: str | None = None       # a label halfway along the line, as LaTeX (lines joined by \\\\ in TeX)
-    text_color: str | None = None  # the label's colour (text=...), None: the line's
+    text_color: str | None = None  # the label's color (text=...), None: the line's
     text_size: str | None = None   # one of TEXT_SIZES (font=\\small), None: the slide's size
     text_wrap: bool = False        # a label never wraps: it breaks only at its line breaks (kept for the text dialog)
     text_spread: float | None = None  # line spacing (\linespread{1.5}), None: the font's own

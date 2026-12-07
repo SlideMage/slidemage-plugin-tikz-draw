@@ -33,7 +33,7 @@ from PySide6.QtWidgets import (QColorDialog, QDialog, QFrame, QGridLayout, QHBox
                                QVBoxLayout, QWidget, QWidgetAction)
 
 from . import geometry as g, pins, spots
-from .model import (DASHES, DASH_LABELS, LINE_SPREADS, TEXT_SIZES, dash_pattern, DEFAULT_COLOR, DEFAULT_THICKNESS, NEW_THICKNESS, FILLED, MENU_THICKNESSES, ROUNDED, TIP_LABELS, TIPS, Arrow,
+from .model import (DASHES, DASH_LABELS, LABEL_SIDE_LABELS, LINE_SPREADS, TEXT_SIZES, dash_pattern, DEFAULT_COLOR, DEFAULT_THICKNESS, NEW_THICKNESS, FILLED, MENU_THICKNESSES, ROUNDED, TIP_LABELS, TIPS, Arrow,
                     BlockArrow, Drawing, Ellipse, Pin, Rect, Spot, Style, is_shape, line_width, reveal_for, width_pt)
 from .text_dialog import TextDialog
 from .tips import tip_shape
@@ -68,7 +68,7 @@ TIP_ICON_PX = 40                # the tip menu's icons, square, so a tip's shape
 HIT_PX = 6          # how near the pointer must be to an outline or a handle, in pixels
 HANDLE_PX = 7       # a handle's side
 PIN_DOT_PX = 5      # a pinned end's dot
-TEXTED = (Rect, Ellipse, BlockArrow)    # the shapes that can hold text
+TEXTED = (Rect, Ellipse, BlockArrow, Arrow)    # the shapes that can hold text (a line: a label)
 TEXT_PT = 10        # the preview's text size until the render shows the real one
 SPOT_REACH_MM = 2.5  # a dragged line end this near a point of another shape is pinned to it
 SPOT_PX = 4         # the ring marking a point of a shape an end can be pinned to
@@ -383,7 +383,7 @@ class DrawOverlay(QWidget):
         self.round_button.clicked.connect(self._round_menu)
         self.dash_button = self.host.IconButton("line_style", "Line style: solid, dashed or dotted")
         self.dash_button.clicked.connect(self._dash_menu)
-        self.text_button = self.host.IconButton("text_fields", "Text in the shape (or double-click the shape)")
+        self.text_button = self.host.IconButton("text_fields", "Text in the shape or on the line (or double-click it)")
         self.text_button.clicked.connect(self.edit_text)
         self.tip_button = self.host.IconButton("arrow_right_alt", "Arrow tips")
         self.tip_button.clicked.connect(self._tip_menu)
@@ -1084,8 +1084,12 @@ class DrawOverlay(QWidget):
         if not isinstance(self.selected_shape(), TEXTED):
             return
         names = {"text": "text", "color": "text_color", "size": "text_size", "wrap": "text_wrap",
-                 "spread": "text_spread"}
+                 "spread": "text_spread", "side": "label"}
         fields = {names[k]: v for k, v in changes.items()}
+        if isinstance(self.selected_shape(), Arrow):
+            fields.pop("text_wrap", None)           # a label never wraps
+        else:
+            fields.pop("label", None)
         rgb = None
         if custom and fields.get("text_color") is not None:
             rgb = fields["text_color"]
@@ -1106,12 +1110,13 @@ class DrawOverlay(QWidget):
             return
         dialog = TextDialog(self, tex_to_text(shape.text) if shape.text else "", self._color_entries(),
                             lambda rgb: self.host.icon("circle", rgb), shape.text_color, shape.text_size,
-                            shape.text_wrap, shape.text_spread)
+                            shape.text_wrap, shape.text_spread, shape.label if isinstance(shape, Arrow) else None)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         text, color, size, wrap, spread = dialog.values()
         custom = color[1] if isinstance(color, tuple) else None
-        self.set_text(text, color=custom or color, custom=custom is not None, size=size, wrap=wrap, spread=spread)
+        extra = {"side": dialog.side()} if isinstance(shape, Arrow) else {"wrap": wrap}
+        self.set_text(text, color=custom or color, custom=custom is not None, size=size, spread=spread, **extra)
 
     def set_rounded(self, radius: float | None) -> None:
         """Round the corners of the selected rectangle or block arrow (and new ones) by `radius` mm; None: sharp."""
@@ -1300,10 +1305,30 @@ class DrawOverlay(QWidget):
                         sub = build()
                         sub.setTitle(label)
                         menu.addMenu(sub)
-                    wrap = menu.addAction("Wrap text at the shape's width",
-                                          lambda: self.set_text_style(wrap=not shape.text_wrap))
-                    wrap.setCheckable(True)
-                    wrap.setChecked(shape.text_wrap)
+                    if isinstance(shape, Arrow):
+                        sub = self.label_side_menu()
+                        sub.setTitle("Label place")
+                        menu.addMenu(sub)
+                    else:
+                        wrap = menu.addAction("Wrap text at the shape's width",
+                                              lambda: self.set_text_style(wrap=not shape.text_wrap))
+                        wrap.setCheckable(True)
+                        wrap.setChecked(shape.text_wrap)
+        return menu
+
+    def label_side_menu(self) -> QMenu:
+        """Where the selected line's label sits: beside it, on the other side, or on the line."""
+        menu = self._menu()
+        shape = self.selected_shape()
+        current = shape.label if isinstance(shape, Arrow) else None
+        tips = {"left": "Left of the line's direction: above a line drawn left to right (TikZ's auto)",
+                "right": "Right of the line's direction (auto, swap)",
+                "on": "Across the line, over a patch of the slide's background"}
+        for side, label in LABEL_SIDE_LABELS.items():
+            action = menu.addAction(label, lambda side=side: self.set_text_style(side=side))
+            action.setCheckable(True)
+            action.setChecked(side == current)
+            action.setToolTip(tips[side])
         return menu
 
     def _color_entries(self) -> list:
@@ -1645,6 +1670,7 @@ class DrawOverlay(QWidget):
             for pin, at in ((shape.pin1, start), (shape.pin2, end)):
                 if pin is not None:
                     painter.drawEllipse(at, PIN_DOT_PX / 2, PIN_DOT_PX / 2)
+            self._paint_label(painter, page, shape, color)
             return
         left, top, right, bottom = shape.box
         x1, y1 = page.to_px(left, top)
@@ -1694,6 +1720,50 @@ class DrawOverlay(QWidget):
         painter.save()
         painter.setPen(color)
         layout.draw(painter, QPointF(cx - w / 2, cy - top / 2))
+        painter.restore()
+
+    def label_box(self, page: g.PageMap, shape: Arrow, font) -> tuple[QRectF, list[str], float]:
+        """Where a line's label is painted (px), its lines and their pitch: halfway along the line, its nearest edge
+        TikZ's inner sep (a third of an em) left or right of the line's direction, or centered on the line."""
+        lines = tex_to_text(shape.text).split("\n")
+        metrics = QFontMetricsF(font)
+        pitch = metrics.lineSpacing() * (shape.text_spread or 1.0)
+        w = max(metrics.horizontalAdvance(line) for line in lines)
+        h = pitch * (len(lines) - 1) + metrics.height()
+        mx, my = page.to_px(*shape.middle)
+        x1, y1 = page.to_px(shape.x1, shape.y1)
+        x2, y2 = page.to_px(shape.x2, shape.y2)
+        length = math.hypot(x2 - x1, y2 - y1)
+        nx, ny = ((y2 - y1) / length, -(x2 - x1) / length) if length else (0.0, -1.0)   # left of the direction
+        if shape.label == "right":
+            nx, ny = -nx, -ny
+        if shape.label != "on":
+            gap = font.pixelSize() / 3 * 2          # inner sep on both sides of the text: a third of an em each
+            reach = abs(nx) * w / 2 + abs(ny) * h / 2 + gap
+            mx, my = mx + nx * reach, my + ny * reach
+        return QRectF(mx - w / 2, my - h / 2, w, h), lines, pitch
+
+    def _paint_label(self, painter: QPainter, page: g.PageMap, shape: Arrow, color: QColor) -> None:
+        """A line's label, until the render shows it as LaTeX sets it."""
+        if not shape.text:
+            return
+        font = painter.font()
+        size_pt = next((pt for name, _, pt in TEXT_SIZES if name == shape.text_size), TEXT_PT)
+        font.setPixelSize(max(6, round(size_pt * page.rect[2] / page.size_pt[0])))
+        if shape.text_color is not None:
+            color = QColor(paint_color(shape.text_color, self.drawing, self.host.theme().text, self.page))
+        box, lines, pitch = self.label_box(page, shape, font)
+        painter.save()
+        if shape.label == "on":             # the slide's background under the text, as fill=c_canvas
+            pad = font.pixelSize() / 3
+            painter.fillRect(box.adjusted(-pad, -pad, pad, pad),
+                             paint_color("c_canvas", self.drawing, self.host.theme().surface, self.page))
+        painter.setFont(font)
+        painter.setPen(color)
+        metrics = QFontMetricsF(font)
+        for k, line in enumerate(lines):
+            x = box.center().x() - metrics.horizontalAdvance(line) / 2
+            painter.drawText(QPointF(x, box.top() + k * pitch + metrics.ascent()), line)
         painter.restore()
 
     def _paint_spots(self, painter: QPainter, page: g.PageMap) -> None:
