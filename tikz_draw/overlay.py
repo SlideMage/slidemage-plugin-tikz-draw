@@ -1672,9 +1672,17 @@ class DrawOverlay(QWidget):
         if self.tool == "select":
             shape = self.selected_shape()
             shape = self.resolved(shape) if shape is not None else None
-            handle = g.handle_at(shape, x, y, tolerance) if shape is not None else None
+            group = self.group_frame()
+            handle = None
+            if group is not None:               # several: the frame around them has the handles
+                frame, shown = group
+                handle = g.handle_at(Rect(*frame), x, y, tolerance)
+            elif shape is not None:
+                handle = g.handle_at(shape, x, y, tolerance)
             shift = bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier)
-            if handle is not None:
+            if handle is not None and group is not None:
+                self.drag = ("frame", handle, shown, frame)
+            elif handle is not None:
                 self.drag = ("handle", self.selected, handle, shape)
             else:
                 visible = self.shown_shapes(self.page.step if self.page else None)
@@ -1783,6 +1791,44 @@ class DrawOverlay(QWidget):
         page = self.page_map()
         return page is not None and math.hypot(x - self.press[0], y - self.press[1]) * page.px_per_mm < CLICK_PX
 
+    def group_frame(self):
+        """(the frame around the selected shapes as shown (mm), {index: shape as shown}) when several are selected,
+        else None."""
+        chosen = self.selection()
+        if len(chosen) < 2:
+            return None
+        shown = {i: s for i in chosen if (s := self.resolved(self.drawing.items[i])) is not None}
+        return (g.framed(shown.values()), shown) if shown else None
+
+    def _group_changed(self, event) -> dict:
+        """{index: shape} of the selected shapes so far: moved together, or resized or turned by their frame's
+        handles (Shift: a corner keeps the proportions, a turn goes in steps of 15 degrees)."""
+        if self.drag[0] == "group":
+            return self._group_moved(event)
+        handle, shapes, frame = self.drag[1:]
+        point = self._mm(event)
+        if point is None:
+            return dict(shapes)
+        shift = bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier)
+        if handle == "rotate":
+            angle = g.rotation_for(Rect(*frame), *point, TURN_STEP if shift else 1.0)
+            middle = g.center(Rect(*frame))
+            changed = {i: g.turned_about(s, middle, angle) for i, s in shapes.items()}
+        else:
+            after = g.framed_to(frame, handle, *point, keep_shape=shift)
+            changed = {i: g.scaled_into(s, frame, after) for i, s in shapes.items()}
+        return self._pins_kept(shapes, changed)
+
+    def _pins_kept(self, shapes: dict, changed: dict) -> dict:
+        """The changed shapes with the ends pinned to another of the shapes pinned again."""
+        names = {s.name for s in shapes.values() if getattr(s, "name", None)}
+        for index, shape in shapes.items():
+            if isinstance(shape, (Arrow, BlockArrow)):
+                keep = {key: pin for key, pin in (("pin1", shape.pin1), ("pin2", shape.pin2))
+                        if isinstance(pin, Spot) and pin.name in names}
+                changed[index] = replace(changed[index], **keep)
+        return changed
+
     def _group_moved(self, event) -> dict:
         """{index: shape} of the selected shapes dragged together so far. Pins to words come off, as when one shape
         moves; an end pinned to another shape that moves along stays pinned."""
@@ -1820,10 +1866,10 @@ class DrawOverlay(QWidget):
             self.band = self._band_rect(event)
             self.update()
             return
-        if self.drag is not None and self.drag[0] == "group":
+        if self.drag is not None and self.drag[0] in ("group", "frame"):
             point = self._mm(event)
             if point is not None and not self._is_click(*point):
-                self.group_preview = self._group_moved(event)
+                self.group_preview = self._group_changed(event)
             self.update()
             return
         if self.drag is not None:
@@ -1852,13 +1898,14 @@ class DrawOverlay(QWidget):
 
     def _release_group(self, event) -> None:
         point = self._mm(event)
-        if point is None or self._is_click(*point):     # a click on one of several selects only that one
-            self.selected = self._selected
+        if point is None or self._is_click(*point):
+            if self.drag[0] == "group":         # a click on one of several selects only that one
+                self.selected = self._selected
             self.group_preview = {}
             self._sync_palette()
             self.update()
             return
-        moved, self.group_preview = self._group_moved(event), {}
+        moved, self.group_preview = self._group_changed(event), {}
         originals = {i: self.drawing.items[i] for i in moved}
         primary, others = self._selected, set(self.also)
 
@@ -1879,7 +1926,7 @@ class DrawOverlay(QWidget):
         self.update()
 
     def _release(self, event) -> None:
-        if self.drag[0] in ("band", "group"):
+        if self.drag[0] in ("band", "group", "frame"):
             if self.drag[0] == "band":
                 self._release_band(event, self.drag[2])
             else:
@@ -2005,9 +2052,10 @@ class DrawOverlay(QWidget):
             self._paint_shape(painter, page, self.preview[1], 230)
         for moved in self.group_preview.values():
             self._paint_shape(painter, page, moved, 230)
-        if self.tool == "select":           # the other selected shapes: a dashed frame each
+        several = len(self.selection()) > 1
+        if self.tool == "select":           # the other selected shapes (all of several): a dashed frame each
             for index in self.selection():
-                if index == self.selected:
+                if index == self.selected and not several:
                     continue
                 shown = self.group_preview.get(index) or self.resolved(self.drawing.items[index])
                 if shown is not None:
@@ -2015,7 +2063,12 @@ class DrawOverlay(QWidget):
         shape = self.preview[1] if self.preview is not None and self.preview[0] == self.selected else \
             self.group_preview.get(self.selected) or self.selected_shape()
         shape = self.resolved(shape) if shape is not None else None
-        if shape is not None and self.tool == "select":
+        if shape is not None and self.tool == "select" and several:
+            shown = [self.group_preview.get(i) or self.resolved(self.drawing.items[i]) for i in self.selection()]
+            shown = [s for s in shown if s is not None]
+            if shown:
+                self._paint_group_handles(painter, page, g.framed(shown))
+        elif shape is not None and self.tool == "select":
             self._paint_handles(painter, page, shape)
         if self.guides:
             painter.setPen(QPen(QColor(GUIDE_COLOR), 1, Qt.PenStyle.DashLine))
@@ -2277,6 +2330,16 @@ class DrawOverlay(QWidget):
         color.setAlpha(40)
         painter.setBrush(color)
         painter.drawRoundedRect(QRectF(left - 2, top - 1, right - left + 4, bottom - top + 2), 3, 3)
+
+    def _paint_group_handles(self, painter: QPainter, page: g.PageMap, frame) -> None:
+        """The frame around several selected shapes, with handles that resize and turn them together."""
+        theme = self.host.theme()
+        x1, y1 = page.to_px(frame[0], frame[1])
+        x2, y2 = page.to_px(frame[2], frame[3])
+        painter.setPen(QPen(QColor(theme.selection), 1))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawRect(QRectF(x1, y1, x2 - x1, y2 - y1))
+        self._paint_handles(painter, page, Rect(*frame))
 
     def _paint_handles(self, painter: QPainter, page: g.PageMap, shape) -> None:
         theme = self.host.theme()

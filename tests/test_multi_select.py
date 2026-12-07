@@ -12,6 +12,7 @@ from PySide6.QtGui import QGuiApplication  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 
 from tikz_draw.model import Arrow, Drawing, Ellipse, Rect, Spot, Style  # noqa: E402
+from tikz_draw import geometry as g  # noqa: E402
 from tikz_draw.source_block import drawing_of, with_drawing  # noqa: E402
 from test_overlay import drag, px, qapp as qapp  # noqa: E402,F401
 
@@ -79,7 +80,7 @@ def test_ctrl_a_selects_all_and_delete_removes_them(three):
 def test_dragging_one_of_several_moves_them_all_and_pins_between_them_stay(three):
     widget, host = three
     widget.select_more([0, 2])
-    drag(widget, px(10, 20), px(15, 25))
+    drag(widget, px(10, 15), px(15, 20))                # on the box's edge, off the frame's handles
     moved = items(host)
     assert moved[0] == Rect(15, 15, 35, 35, name="tds1")
     assert moved[2].pin1 == Spot("tds1", "b", "m")       # to a box that moves along: still pinned
@@ -118,3 +119,33 @@ def test_copy_and_paste_take_all_selected_shapes(three):
     widget.paste()
     assert len(items(host)) == 6
     assert sorted(widget.selection()) == [4, 5]
+
+
+def test_the_frame_of_several_resizes_them_together_and_pins_between_them_stay(three):
+    """The frame around several shapes (user, 2026-12-07): its corner stretches them all from the opposite corner."""
+    widget, host = three
+    widget.select_more([0, 1, 2])                       # frame (10, 10, 80, 30)
+    drag(widget, px(80, 30), px(150, 50))               # the bottom right corner: twice as wide and high
+    moved = items(host)
+    assert moved[0].box == (10, 10, 50, 50) and moved[1].box == (110, 10, 150, 50)
+    assert moved[2].pin1 == Spot("tds1", "b", "m") and moved[2].pin2 == Spot("tds2", "a", "m")
+    assert moved[3] == Ellipse(110, 70, 10, 10)          # not selected: stays
+    widget.grab()
+
+
+def test_shift_keeps_the_frames_proportions(three):
+    widget, host = three
+    widget.select_more([0, 1])                          # frame (10, 10, 80, 30): 70 x 20
+    drag(widget, px(80, 30), px(150, 35), SHIFT)        # twice as wide: twice as high too
+    moved = items(host)
+    assert moved[0].box == (10, 10, 50, 50) and moved[1].box == (110, 10, 150, 50)
+
+
+def test_the_frames_round_handle_turns_them_together_about_its_middle(three):
+    widget, host = three
+    widget.select_more([0, 1])                          # frame (10, 10, 80, 30), middle (45, 20)
+    drag(widget, px(45, 4), px(20, 19), SHIFT)          # from above the frame to its left: a quarter turn
+    first, second = items(host)[:2]
+    assert first.rotate == second.rotate == 90
+    assert g.center(first) == pytest.approx((45, 45)) and g.center(second) == pytest.approx((45, -5))
+    widget.grab()
