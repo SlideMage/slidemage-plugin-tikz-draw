@@ -8,6 +8,9 @@ millimeters from the page's top-left corner, which you can edit by hand; the nex
   drag (a block arrow from its tail to its point), or click for a default size. Positions snap to 0.5 mm; hold Shift for a square, a circle or a straight line, Alt to place freely.
 - **Change** a shape with Select (V): drag it to move it, drag a handle to resize it (past the opposite side
   it turns the box over), nudge it 1 mm with the arrow keys (5 mm with Shift), remove it with Delete.
+- **Text** on its own: pick Text (T) and click where it goes, type it, and it is written as
+  `\node[align=center] at (x,y) {...}`, centered there; its color comes from the color menu, and it has a size and
+  a line spacing like a shape's text. Drag it to move it; empty its text to remove it.
 - **Label** a line: select it and press the Text button or double-click it. The label is written halfway along
   the line as `node[midway, auto, align=center] {...}`; it sits beside the line, on its other side or on the line
   (text dialog, or Label place in the right-click menu), with the text's color, size and line spacing.

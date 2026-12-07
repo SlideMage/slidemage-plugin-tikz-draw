@@ -13,8 +13,8 @@ import re
 from dataclasses import dataclass, replace
 
 from .model import (ANCHORS, DASHES, TEXT_SIZE_NAMES, LINE_WIDTH_RE, THICKNESSES, TIPS, line_width, Arrow, BlockArrow, Drawing, Ellipse, Item,
-                    Pin, Rect, Reveal, Spot, Style, Unknown, block_arrow_from)
-from .tikz_write import block_corners, draw_command, label_node
+                    Pin, Rect, Reveal, Spot, Style, TextNote, Unknown, block_arrow_from)
+from .tikz_write import block_corners, draw_command, label_node, note_command
 
 TO_MM = {"": 1.0, "mm": 1.0, "cm": 10.0, "in": 25.4, "bp": 25.4 / 72, "pt": 25.4 / 72.27}
 NUMBER = r"-?(?:\d+\.?\d*|\.\d+)"
@@ -42,7 +42,9 @@ SPOT_RE = re.compile(rf"\(\s*{SPOT_POINT}\s*\)\Z")
 SPOT_MID_RE = re.compile(rf"\(\s*\$\s*\(\s*{SPOT_POINT}\s*\)\s*!\s*0?\.5\s*!\s*\(\s*{SPOT_POINT}\s*\)\s*\$\s*\)\Z")
 # A line with an end on a named node: "(tdw1.south) -- (80,40)", "(a) -- (b.north east)".
 ENDS_RE = re.compile(r"(\((?:[^()]|\([^()]*\))*\))\s*(?:--|to\s*\[([^\[\]]*)\])\s*(\((?:[^()]|\([^()]*\))*\))\s*\Z")
-# A line with a label: "(a) -- node[midway, auto, align=center] {Text} (b)", the connector may be a "to[...]".
+# A text note: "\node[black, align=center, font=\small] at (40,30) {Text};".
+NOTE_RE = re.compile(rf"\\node\s*\[([^\[\]]*)\]\s*at\s*{POINT}\s*\{{(.*)\}}\s*;\s*\Z")
+# A line with a label:"(a) -- node[midway, auto, align=center] {Text} (b)", the connector may be a "to[...]".
 LABEL_RE = re.compile(r"(\((?:[^()]|\([^()]*\))*\))\s*(--|to\s*\[[^\[\]]*\])\s*node\s*\[([^\[\]]*)\]\s*\{(.*)\}\s*"
                       r"(\((?:[^()]|\([^()]*\))*\))\s*\Z")
 # A bent line's options: "bend left", "bend right=45", "looseness=1.5".
@@ -286,7 +288,41 @@ def _named(path: str) -> tuple[str, str | None] | None:
     return COORDINATE_RE.sub("", path), found[0][0]
 
 
+def _note(command: str, reveal: Reveal | None, line: str) -> TextNote | None:
+    """A text note as tikz_write.note_command writes it (spaces, units and option order aside), else None."""
+    match = NOTE_RE.match(command.strip())
+    if match is None:
+        return None
+    text = match.group(6)
+    depth = 0
+    for ch in text:
+        depth += {"{": 1, "}": -1}.get(ch, 0)
+        if depth < 0:
+            return None
+    if depth != 0 or not text.strip():
+        return None
+    options = split_options(match.group(1))
+    colors = [o for o in options if COLOR_RE.match(o) and o not in NOT_COLORS]
+    if len(colors) > 1:
+        return None
+    found = _text_options(match.group(1))
+    x, y = _point(match.groups(), 1)
+    note = TextNote(x, y, text, Style(colors[0] if colors else None), reveal, line, text_size=found["text_size"],
+                    text_spread=found["text_spread"])
+    if sorted(_squeezed(o) for o in options) != sorted(_squeezed(o) for o in split_options(
+            _draw_parts_note(note_command(note)))):
+        return None             # options the editor does not write: kept as written
+    return note
+
+
+def _draw_parts_note(command: str) -> str:
+    """The options of a note command as note_command writes it."""
+    return NOTE_RE.match(command).group(1)
+
+
 def _shape(command: str, reveal: Reveal | None, line: str) -> Item | None:
+    if command.lstrip().startswith("\\node"):
+        return _note(command, reveal, line)
     parts = _draw_parts(command)
     if parts is None:
         return None
