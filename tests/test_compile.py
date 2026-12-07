@@ -21,6 +21,7 @@ import pymupdf  # noqa: E402
 
 from slidemage import project  # noqa: E402
 
+from tikz_draw import geometry as g  # noqa: E402
 from tikz_draw.model import Arrow, Drawing, Ellipse, Rect, Reveal, Style  # noqa: E402
 from tikz_draw.source_block import with_drawing  # noqa: E402
 
@@ -444,3 +445,22 @@ def test_line_labels_compile_turned_to_the_slope_and_above_it(render):
     assert cx > 80 and cy < 50 and math.dist((cx, cy), (80, 50)) < 6     # above the middle (80, 50): up and right
     assert y1 - y0 > 1.5 * (l1 - l0)
     assert 80 < l0 < 83                                                    # the level one below its line
+
+
+def test_turned_shapes_compile_through_their_turned_corners_with_their_text_turned(render):
+    """A turned rectangle is drawn through the corners the editor shows, its text in its middle turned with it; a
+    turned text note reads along its turn."""
+    from tikz_draw.model import TextNote
+    rect = Rect(30, 30, 70, 50, rotate=30, text="Mike")
+    (drawings, words), = render(with_drawing(SLIDE, Drawing((rect, TextNote(110, 50, "November", rotate=-30)))))
+    points = [(p.x * MM, p.y * MM) for d in drawings if d.get("color") and near(d["color"], RED)
+              for item in d["items"] if item[0] == "l" for p in item[1:3]]
+    for name in ("nw", "ne", "se", "sw"):
+        corner = g.handles(rect)[name]
+        assert min(math.dist(corner, p) for p in points) < 0.3, name
+    found = {w[4]: tuple(v * MM for v in w[:4]) for w in words}
+    x0, y0, x1, y1 = found["Mike"]
+    assert math.dist(((x0 + x1) / 2, (y0 + y1) / 2), (50, 40)) < 1
+    assert y1 - y0 > 6                                  # turned: its box much taller than a line of text
+    x0, y0, x1, y1 = found["November"]
+    assert math.dist(((x0 + x1) / 2, (y0 + y1) / 2), (110, 50)) < 1 and y1 - y0 > 6

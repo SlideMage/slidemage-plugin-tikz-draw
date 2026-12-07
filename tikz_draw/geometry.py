@@ -11,7 +11,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, replace
 
-from .model import BEND_DISTANCE, Arrow, BlockArrow, Ellipse, Rect, Shape, TextNote
+from .model import BEND_DISTANCE, Arrow, BlockArrow, Ellipse, Rect, Shape, TextNote, turn_angle, turned
 
 MM_PER_PT = 25.4 / 72      # a PDF point (TeX's bp) is 1/72 in
 SNAP_MM = 0.5
@@ -88,10 +88,73 @@ def _axis(shape: BlockArrow) -> tuple[float, float, float, float]:
     return ux, uy, uy, -ux
 
 
+def center(shape: Shape) -> tuple[float, float]:
+    """What a shape turns about (mm): its box's middle, a text note's point."""
+    if isinstance(shape, TextNote):
+        return shape.x, shape.y
+    left, top, right, bottom = shape.box
+    return (left + right) / 2, (top + bottom) / 2
+
+
+def turnable(shape: Shape) -> bool:
+    """Whether the shape can be turned: a box with no pinned side, or a text note."""
+    return isinstance(shape, TextNote) or (isinstance(shape, (Rect, Ellipse)) and not any(shape.side_pins))
+
+
+def upright(shape: Shape) -> Shape:
+    """The shape not turned."""
+    return replace(shape, rotate=0.0) if getattr(shape, "rotate", 0) else shape
+
+
+def outer_box(shape: Shape) -> tuple[float, float, float, float]:
+    """(left, top, right, bottom) of all the shape covers, turned as it is (mm)."""
+    angle = getattr(shape, "rotate", 0)
+    if not angle:
+        return shape.box
+    middle = center(shape)
+    if isinstance(shape, Ellipse):
+        c, s = abs(math.cos(math.radians(angle))), abs(math.sin(math.radians(angle)))
+        w, h = math.hypot(shape.rx * c, shape.ry * s), math.hypot(shape.rx * s, shape.ry * c)
+        return middle[0] - w, middle[1] - h, middle[0] + w, middle[1] + h
+    left, top, right, bottom = shape.box
+    points = (shape.corners if isinstance(shape, Rect) and shape.corners is not None
+              else [(left, top), (right, top), (right, bottom), (left, bottom)])
+    xs, ys = zip(*(turned(p, middle, angle) for p in points))
+    return min(xs), min(ys), max(xs), max(ys)
+
+
+def turned_point(point: tuple[float, float], shape: Shape) -> tuple[float, float]:
+    """A point of the upright shape (mm) where it is shown, the shape turned."""
+    return turned(point, center(shape), getattr(shape, "rotate", 0))
+
+
+ROTATE_HANDLE_MM = 6.0      # the turning handle's distance above the shape's top
+
+
+def rotate_handle(shape: Shape) -> tuple[float, float] | None:
+    """Where the handle that turns the shape is (mm): above the middle of its top, turned with it; None for a shape
+    that does not turn."""
+    if not turnable(shape):
+        return None
+    left, top, right, bottom = shape.box
+    return turned(((left + right) / 2, top - ROTATE_HANDLE_MM), center(shape), shape.rotate)
+
+
+def rotation_for(shape: Shape, x: float, y: float, step: float = 1.0) -> float:
+    """The shape's turn (degrees, counterclockwise as seen) that puts its turning handle toward the point (mm), to
+    `step` degrees."""
+    cx, cy = center(shape)
+    angle = math.degrees(math.atan2(-(x - cx), -(y - cy)))
+    return turn_angle(round(angle / step) * step)
+
+
 def hit(shape: Shape, x: float, y: float, tolerance: float) -> str | None:
     """Where the point (mm) is on the shape: "edge" within `tolerance` (mm) of its outline, "inside" within its
     area (rectangles and ellipses), else None. An arrow has only an edge; a text note is all edge (its text is
-    picked before a shape it lies in)."""
+    picked before a shape it lies in). A turned shape is hit where it is shown."""
+    if getattr(shape, "rotate", 0):
+        x, y = turned((x, y), center(shape), -shape.rotate)
+        shape = upright(shape)
     if isinstance(shape, TextNote):
         left, top, right, bottom = shape.box
         inside = left - tolerance <= x <= right + tolerance and top - tolerance <= y <= bottom + tolerance
@@ -155,15 +218,26 @@ def handles(shape: Shape) -> dict[str, tuple[float, float]]:
         return {"start": (shape.x1, shape.y1), "end": (shape.x2, shape.y2), "head": corners[2], "shaft": shaft}
     left, top, right, bottom = shape.box
     mx, my = (left + right) / 2, (top + bottom) / 2
-    return {"nw": (left, top), "n": (mx, top), "ne": (right, top), "e": (right, my),
-            "se": (right, bottom), "s": (mx, bottom), "sw": (left, bottom), "w": (left, my)}
+    found = {"nw": (left, top), "n": (mx, top), "ne": (right, top), "e": (right, my),
+             "se": (right, bottom), "s": (mx, bottom), "sw": (left, bottom), "w": (left, my)}
+    if shape.rotate:
+        middle = center(shape)
+        found = {name: turned(point, middle, shape.rotate) for name, point in found.items()}
+    return found
 
 
 def handle_at(shape: Shape, x: float, y: float, tolerance: float) -> str | None:
-    """The handle within `tolerance` (mm) of the point, the nearest one if several."""
-    near = [(math.hypot(x - hx, y - hy), name) for name, (hx, hy) in handles(shape).items()
+    """The handle within `tolerance` (mm) of the point, the nearest one if several; "rotate" for the turning
+    handle."""
+    places = dict(handles(shape))
+    if (turn := rotate_handle(shape)) is not None:
+        places["rotate"] = turn
+    near = [(math.hypot(x - hx, y - hy), name) for name, (hx, hy) in places.items()
             if math.hypot(x - hx, y - hy) <= tolerance]
     return min(near)[1] if near else None
+
+
+OPPOSITE = {"nw": "se", "n": "s", "ne": "sw", "e": "w", "se": "nw", "s": "n", "sw": "ne", "w": "e"}
 
 
 # The sides of a box (left, top, right, bottom) each box handle moves.
@@ -208,8 +282,19 @@ def drag_handle(shape: Shape, handle: str, x: float, y: float) -> Shape:
             across = abs((x - shape.x1) * nx + (y - shape.y1) * ny)
             return replace(shape, shaft=max(MIN_SIZE_MM, 2 * across))
         raise ValueError(f"a block arrow has no handle {handle!r}")
+    if handle == "rotate":
+        return replace(shape, rotate=rotation_for(shape, x, y))
     if handle not in HANDLES:
         raise ValueError(f"unknown handle {handle!r}")
+    if getattr(shape, "rotate", 0):
+        # Sized as if upright, about the pointer turned back; then moved so the opposite handle stays where it is
+        # shown (the middle, which it turns about, moves).
+        middle, angle = center(shape), shape.rotate
+        plain = upright(shape)
+        fixed = handles(plain)[OPPOSITE[handle]]
+        sized = drag_handle(plain, handle, *turned((x, y), middle, -angle))
+        before, after = turned(fixed, middle, angle), turned(fixed, center(sized), angle)
+        return replace(moved(sized, before[0] - after[0], before[1] - after[1]), rotate=angle)
     # The sides the handle moves leave their words (the overlay pins them again on one); the others stay pinned.
     pins = [None if k in HANDLE_SIDES[handle] else pin for k, pin in enumerate(shape.side_pins)]
     sides = list(shape.box)

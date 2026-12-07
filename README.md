@@ -29,6 +29,10 @@ top; `tools/readme_images.py` makes it again.
   of their corners, `(20,10) -- (30,15) -- (20,20) -- (10,15) -- cycle`; they take a fill, rounded corners and
   text like a rectangle (the text wraps at half the width), and lines pin to their corners and center. Their sides
   do not pin to words.
+- **Rotate** a rectangle, diamond, triangle, ellipse or text: drag the round handle above it (Shift: in steps of
+  15°), or pick Rotate in the right-click menu (a quarter turn either way, or upright again). It is written as
+  `\draw[rotate around={30:(50,40)}] ...` about its middle, its text turned with it (`rotate=30`). A turned shape's
+  sides do not pin to words, and lines pin only to its center (a rectangle's also to its first and last corner).
 - **Text** on its own: pick Text (T) and click where it goes, type it, and it is written as
   `\node[align=center] at (x,y) {...}`, centered there; its color comes from the color menu, and it has a size and
   a line spacing like a shape's text. Drag it to move it; empty its text to remove it.
