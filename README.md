@@ -1,8 +1,14 @@
 # TikZ drawing
 
-Draw on the slide preview in [SlideMage](https://slidemage.org/): rectangles, ellipses, lines, arrows and block arrows, placed with the
-mouse, moved and resized with handles. The plugin writes the drawing into the slide as one block of plain TikZ, in
-millimeters from the page's top-left corner, which you can edit by hand; the next time you draw, your edits are kept.
+Draw on the slide preview in [SlideMage](https://slidemage.org/): rectangles, ellipses, circles, diamonds, triangles,
+lines, arrows, block arrows and text, placed with the mouse, moved and resized with handles. The plugin writes the
+drawing into the slide as one block of plain TikZ, in millimeters from the page's top-left corner, which you can edit
+by hand; the next time you draw, your edits are kept.
+
+![A flow chart drawn on a slide: two boxes and a diamond joined by lines pinned to them, one with an elbow and labels, and a bent red arrow with a note; the diamond is selected and the drawing palette is above the page](docs/images/drawing.png)
+
+The picture is the slide as SlideMage typesets it, with the editor's palette and the selected diamond's handles on
+top; `tools/readme_images.py` makes it again.
 
 - **Draw** with the button above the preview: pick Rectangle (R), Ellipse (E), Circle (C), Diamond (D), Triangle (A),
   Line (L) or Block arrow (B) and
