@@ -16,6 +16,9 @@ from .model import Arrow, BlockArrow, Drawing, Ellipse, Rect, Reveal, Spot
 
 BOX_CODES = tuple((x, y) for y in ("a", "m", "b") for x in ("a", "m", "b"))      # corners, middles, center
 LINE_CODES = (("a", "a"), ("m", "m"), ("b", "b"))                                 # ends and middle
+# A diamond's corners and center; a triangle's corners, the middle of its base and its box's center.
+OUTLINE_CODES = {"diamond": (("m", "a"), ("b", "m"), ("m", "b"), ("a", "m"), ("m", "m")),
+                 "triangle": (("m", "a"), ("b", "b"), ("m", "b"), ("a", "b"), ("m", "m"))}
 ENDS = (Arrow, BlockArrow)                                                         # what can be pinned to a spot
 
 
@@ -34,6 +37,8 @@ def codes(shape) -> tuple[tuple[str, str], ...]:
         return LINE_CODES[::2]
     if not isinstance(shape, (Rect, Ellipse, Arrow, BlockArrow)):
         return ()                   # a text note has no points to pin to
+    if isinstance(shape, Rect) and shape.outline != "rectangle":
+        return OUTLINE_CODES[shape.outline]
     return BOX_CODES if isinstance(shape, (Rect, Ellipse)) else LINE_CODES
 
 

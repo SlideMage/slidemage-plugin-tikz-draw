@@ -57,10 +57,14 @@ DEFAULT_COLORS = {
 NOT_OFFERED = {"c_canvas", "c_card", "c_primary_white", "c_text_on_accent"}
 TOOLS = (("select", "near_me", "Select (V)", Qt.Key.Key_V), ("rect", "crop_square", "Rectangle (R)", Qt.Key.Key_R),
          ("ellipse", "radio_button_unchecked", "Ellipse (E)", Qt.Key.Key_E),
+         ("circle", "panorama_fish_eye", "Circle (C): drag from one side of its box to the other", Qt.Key.Key_C),
+         ("diamond", "diamond", "Diamond (D)", Qt.Key.Key_D),
+         ("triangle", "change_history", "Triangle (A)", Qt.Key.Key_A),
          ("line", "horizontal_rule", "Line (L); arrow tips from the tip menu", Qt.Key.Key_L),
          ("block", "forward", "Block arrow (B): drag from its tail to its point", Qt.Key.Key_B),
          ("text", "title", "Text (T): click where the text goes", Qt.Key.Key_T))
-KINDS = {"rect": Rect, "ellipse": Ellipse, "line": Arrow, "block": BlockArrow, "text": TextNote}
+KINDS = {"rect": Rect, "ellipse": Ellipse, "circle": Ellipse, "diamond": Rect, "triangle": Rect, "line": Arrow,
+         "block": BlockArrow, "text": TextNote}
 TRANSPARENCIES = (0, 25, 50, 75)    # the fill menu's transparencies, in per cent
 ROUNDINGS = (1.0, 2.0, 3.0, 5.0)    # the corner menu's radii, in mm
 NO_TIPS = ("none", "none")      # a new line's tips (start, end)
@@ -149,6 +153,16 @@ def pinned_handles(side_pins) -> list[str]:
     covered = {k for c in corners for k in g.HANDLE_SIDES[c]}
     return corners + [s for s, k in (("w", 0), ("n", 1), ("e", 2), ("s", 3))
                       if side_pins[k] is not None and k not in covered]
+
+
+def tool_shape(tool: str, shape):
+    """The shape a tool draws, from what new_shape made of its kind: a diamond or triangle outline."""
+    return replace(shape, outline=tool) if tool in ("diamond", "triangle") and isinstance(shape, Rect) else shape
+
+
+def word_pinnable(shape) -> bool:
+    """Whether a box's sides pin to words: a rectangle's and an ellipse's do, a diamond's or triangle's not."""
+    return isinstance(shape, Ellipse) or (isinstance(shape, Rect) and shape.outline == "rectangle")
 
 
 def default_shape(kind: type, x: float, y: float, style: Style, tips: tuple[str, str] = NO_TIPS):
@@ -443,7 +457,7 @@ class DrawOverlay(QWidget):
         # nothing selected, all of them: they set what new shapes get).
         kind = type(selected) if selected is not None else KINDS.get(self.tool)
         self.tip_button.setVisible(kind in (None, Arrow))
-        self.pin_button.setVisible(isinstance(selected, (Arrow, BlockArrow, Rect, Ellipse)))     # only for a shape that can be pinned
+        self.pin_button.setVisible(isinstance(selected, (Arrow, BlockArrow)) or word_pinnable(selected))     # only for a shape that can be pinned
         if hasattr(self.pin_button, "set_active"):
             self.pin_button.set_active(DrawOverlay.pin_words)
         self.pin_button.setToolTip(PIN_TIP if DrawOverlay.pin_words else PIN_OFF_TIP)
@@ -1636,7 +1650,7 @@ class DrawOverlay(QWidget):
                 free = bool(event.modifiers() & Qt.KeyboardModifier.AltModifier)
                 self.add_note(x, y) if free else self.add_note(g.snap(x), g.snap(y))
                 return
-            self.drag = ("create", KINDS[self.tool], (x, y))
+            self.drag = ("create", KINDS[self.tool], (x, y), self.tool)
         self.update()
 
     def _dragged(self, event):
@@ -1654,10 +1668,10 @@ class DrawOverlay(QWidget):
             self.spot_targets = []
             return self.drag[1], self.drag[-1]
         if what == "create":
-            kind, (x1, y1) = self.drag[1], self.drag[2]
-            if shift:
+            kind, (x1, y1), tool = self.drag[1], self.drag[2], self.drag[3]
+            if shift or tool == "circle":
                 x, y = g.constrained(x1, y1, x, y, kind)
-            shape = new_shape(kind, x1, y1, x, y, self.style, self.tips)
+            shape = tool_shape(tool, new_shape(kind, x1, y1, x, y, self.style, self.tips))
             return None, shape if free else g.snapped(shape)
         if what == "handle":
             index, handle, shape = self.drag[1:]
@@ -1665,7 +1679,7 @@ class DrawOverlay(QWidget):
             ctrl = bool(event.modifiers() & Qt.KeyboardModifier.ControlModifier)
             pinning = DrawOverlay.pin_words != ctrl         # Ctrl does the opposite of the pin button
             can_pin = ((isinstance(shape, (Arrow, BlockArrow)) and handle in ("start", "end"))
-                       or isinstance(shape, (Rect, Ellipse)))
+                       or word_pinnable(shape))
             self.hover_spot, self.spot_targets = None, []
             if pinning and not shift and isinstance(shape, (Arrow, BlockArrow)) and handle in ("start", "end"):
                 self.hover_spot = self.spot_at(index, x, y)
@@ -1837,7 +1851,10 @@ class DrawOverlay(QWidget):
             x1, y1 = drag[2]
             point = self._mm(event)
             if point is None or math.hypot(point[0] - x1, point[1] - y1) < CLICK_MM:
-                shape = g.snapped(default_shape(drag[1], x1, y1, self.style, self.tips))
+                shape = g.snapped(tool_shape(drag[3], default_shape(drag[1], x1, y1, self.style, self.tips)))
+                if drag[3] == "circle":         # as wide as the default shape is high
+                    side = DEFAULT_SIZE[1]
+                    shape = g.snapped(new_shape(Ellipse, x1, y1, x1 + side, y1 + side, self.style))
             self.commit(lambda d: d.adding(shape), lambda d: len(d.items) - 1)
         elif shape != self.drawing.items[index]:
             original = drag[-1]
@@ -2024,6 +2041,9 @@ class DrawOverlay(QWidget):
         rect = QRectF(x1, y1, x2 - x1, y2 - y1)
         if isinstance(shape, Ellipse):
             painter.drawEllipse(rect)
+        elif shape.corners is not None:         # a diamond or triangle
+            points = [QPointF(*page.to_px(x, y)) for x, y in shape.corners]
+            painter.drawPath(rounded_path(points, radius)) if radius else painter.drawPolygon(points)
         elif radius:
             painter.drawRoundedRect(rect, radius, radius)
         else:

@@ -4,7 +4,8 @@ Draw on the slide preview in [SlideMage](https://slidemage.org/): rectangles, el
 mouse, moved and resized with handles. The plugin writes the drawing into the slide as one block of plain TikZ, in
 millimeters from the page's top-left corner, which you can edit by hand; the next time you draw, your edits are kept.
 
-- **Draw** with the button above the preview: pick Rectangle (R), Ellipse (E), Line (L) or Block arrow (B) and
+- **Draw** with the button above the preview: pick Rectangle (R), Ellipse (E), Circle (C), Diamond (D), Triangle (A),
+  Line (L) or Block arrow (B) and
   drag (a block arrow from its tail to its point), or click for a default size. Positions snap to 0.5 mm; hold Shift for a square, a circle or a straight line, Alt to place freely.
 - **Change** a shape with Select (V): drag it to move it, drag a handle to resize it (past the opposite side
   it turns the box over), nudge it 1 mm with the arrow keys (5 mm with Shift), remove it with Delete.
@@ -18,6 +19,10 @@ millimeters from the page's top-left corner, which you can edit by hand; the nex
   text lines up by its point). With several shapes selected, Align and distribute in the right-click menu lines
   them up on the left, center, right, top, middle or bottom, or spaces three or more evenly across or down (the
   outermost two stay). Shapes with a pinned end or side stay where their pins put them.
+- **Diamonds and triangles** fill their box (a triangle's point at the top middle) and are written as a closed path
+  of their corners, `(20,10) -- (30,15) -- (20,20) -- (10,15) -- cycle`; they take a fill, rounded corners and
+  text like a rectangle (the text wraps at half the width), and lines pin to their corners and center. Their sides
+  do not pin to words. The Circle tool always draws a circle, as the Ellipse tool does with Shift.
 - **Text** on its own: pick Text (T) and click where it goes, type it, and it is written as
   `\node[align=center] at (x,y) {...}`, centered there; its color comes from the color menu, and it has a size and
   a line spacing like a shape's text. Drag it to move it; empty its text to remove it.
