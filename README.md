@@ -27,6 +27,9 @@ millimeters from the page's top-left corner, which you can edit by hand; the nex
 - **Curve** a line: drag the round handle in its middle sideways and the line bends into an arc, written as
   `(a) to[bend left=30] (b)` (`bend right`, and past 90 degrees a `looseness`). Drag it back onto the straight
   line, or pick Straighten in the right-click menu, to straighten it.
+- **Elbow** a line: under Route in the right-click menu, pick Across, then up or down (written as `(a) -| (b)`)
+  or Up or down, then across (`(a) |- (b)`), or Straight again. The ends pin as on a straight line, a label sits at
+  the corner (where TikZ puts it), and the line has no bend handle; hand-written `-|` and `|-` lines are read too.
 - **Text in shapes:** a rectangle, an ellipse or a block arrow can hold text: select it and click the Text button,
   or double-click it. One line per line; a bare %, # or & is escaped for you, and LaTeX works (`$x^2$`,
   `\textbf{...}`). It is written as a node in the shape's middle, `($(20,30)!0.5!(60,50)$) node[align=center,

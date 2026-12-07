@@ -186,7 +186,9 @@ def text_tail(item: Item, first: str, second: str) -> str:
 
 def connector(arrow: Arrow) -> str:
     """What joins a line's ends: "--" when straight, else TikZ's bend ("to[bend left=30]", "to[bend right=90,
-    looseness=1.5]")."""
+    looseness=1.5]"), or its elbow ("-|", "|-")."""
+    if arrow.elbow:
+        return arrow.elbow
     if not arrow.bend:
         return "--"
     side = "left" if arrow.bend > 0 else "right"

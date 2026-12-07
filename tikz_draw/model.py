@@ -374,8 +374,13 @@ class Arrow:
     text_wrap: bool = False        # a label never wraps: it breaks only at its line breaks (kept for the text dialog)
     text_spread: float | None = None  # line spacing (\linespread{1.5}), None: the font's own
     label: str = "left"           # where the label sits: one of LABEL_SIDES
+    elbow: str = ""               # "-|": across, then up or down to the end; "|-": up or down, then across; "": none
 
     def __post_init__(self) -> None:
+        if self.elbow not in ELBOWS:
+            raise ValueError(f"unknown elbow {self.elbow!r}")
+        if self.elbow and self.bend:
+            raise ValueError("a line is bent or has an elbow, not both")
         for tip in (self.start, self.end):
             if tip not in TIPS:
                 raise ValueError(f"unknown arrow tip {tip!r}")
@@ -400,7 +405,7 @@ class Arrow:
     def _key(self) -> tuple:
         bend = (self.bend, self.looseness) if self.bend else (0.0, 1.0)
         label = (self.label,) if self.text else ()
-        return (self.style, self.reveal, self.start, self.end, self.pin1, self.pin2, self.name, bend,
+        return (self.style, self.reveal, self.start, self.end, self.pin1, self.pin2, self.name, bend, self.elbow,
                 *text_key(self), *label)
 
     def __hash__(self) -> int:
@@ -428,8 +433,20 @@ class Arrow:
         return ((self.x1 + k * (c * ux + s * nx), self.y1 + k * (c * uy + s * ny)),
                 (self.x2 + k * (-c * ux + s * nx), self.y2 + k * (-c * uy + s * ny)))
 
+    @property
+    def corner(self) -> tuple[float, float] | None:
+        """Where an elbowed line turns (mm), None for one without an elbow."""
+        if self.elbow == "-|":
+            return self.x2, self.y1
+        if self.elbow == "|-":
+            return self.x1, self.y2
+        return None
+
     def curve(self, segments: int = 48) -> list[tuple[float, float]]:
-        """Points (mm) along the line as TikZ draws it: its two ends when straight, else `segments` + 1 points."""
+        """Points (mm) along the line as TikZ draws it: its two ends when straight, its ends and corner with an
+        elbow, else `segments` + 1 points."""
+        if self.corner is not None:
+            return [(self.x1, self.y1), self.corner, (self.x2, self.y2)]
         controls = self.controls
         if controls is None:
             return [(self.x1, self.y1), (self.x2, self.y2)]
@@ -438,7 +455,10 @@ class Arrow:
 
     @property
     def middle(self) -> tuple[float, float]:
-        """The point halfway along the line (mm): on a bent line, the top of its bulge."""
+        """The point halfway along the line (mm): on a bent line, the top of its bulge; with an elbow, its corner
+        (where TikZ puts a midway node)."""
+        if self.corner is not None:
+            return self.corner
         controls = self.controls
         if controls is None:
             return (self.x1 + self.x2) / 2, (self.y1 + self.y2) / 2
@@ -450,6 +470,8 @@ class Arrow:
         return min(xs), min(ys), max(xs), max(ys)
 
 
+ELBOWS = ("", "-|", "|-")
+ELBOW_LABELS = {"": "Straight", "-|": "Across, then up or down", "|-": "Up or down, then across"}
 BEND_DISTANCE = 0.3915      # TikZ's control point distance for out/in (bend) curves, per unit of length, looseness 1
 
 

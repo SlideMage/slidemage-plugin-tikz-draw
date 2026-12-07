@@ -148,7 +148,8 @@ def handles(shape: Shape) -> dict[str, tuple[float, float]]:
     if isinstance(shape, TextNote):
         return {}
     if isinstance(shape, Arrow):
-        return {"start": (shape.x1, shape.y1), "end": (shape.x2, shape.y2), "bend": shape.middle}
+        ends = {"start": (shape.x1, shape.y1), "end": (shape.x2, shape.y2)}
+        return ends if shape.elbow else {**ends, "bend": shape.middle}     # an elbowed line does not bend
     if isinstance(shape, BlockArrow):
         corners = shape.corners
         shaft = ((corners[0][0] + corners[1][0]) / 2, (corners[0][1] + corners[1][1]) / 2)

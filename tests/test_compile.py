@@ -416,3 +416,16 @@ def test_text_notes_compile_centered_on_their_point(render):
     assert spans["Echo"]["color"] == 0xCC0000 and spans["Foxtrot"]["color"] == 0
     assert spans["Foxtrot"]["size"] > spans["Echo"]["size"] * 1.3
     assert "Golf" not in {s["text"].strip() for s in first}
+
+
+def test_elbow_lines_compile_through_their_corner(render):
+    """An elbowed line runs through the corner the editor shows, either way round; its label sits at the corner."""
+    arrows = (Arrow(20, 30, 70, 60, elbow="-|"), Arrow(90, 30, 140, 60, elbow="|-", text="Hotel"))
+    (drawings, words), = render(with_drawing(SLIDE, Drawing(arrows)))
+    points = [(p.x * MM, p.y * MM) for d in drawings if d.get("color") and near(d["color"], RED)
+              for item in d["items"] if item[0] == "l" for p in item[1:3]]
+    for arrow in arrows:
+        assert min(math.dist(arrow.corner, p) for p in points) < 0.3, arrow
+    found = {w[4]: tuple(v * MM for v in w[:4]) for w in words}
+    x0, y0, x1, y1 = found["Hotel"]
+    assert math.dist(((x0 + x1) / 2, (y0 + y1) / 2), (90, 60)) < 6

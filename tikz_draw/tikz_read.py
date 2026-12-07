@@ -41,11 +41,11 @@ SPOT_POINT = r"(tds\d+)-([ab])(?:\s*\|-\s*(tds\d+)-([ab]))?"
 SPOT_RE = re.compile(rf"\(\s*{SPOT_POINT}\s*\)\Z")
 SPOT_MID_RE = re.compile(rf"\(\s*\$\s*\(\s*{SPOT_POINT}\s*\)\s*!\s*0?\.5\s*!\s*\(\s*{SPOT_POINT}\s*\)\s*\$\s*\)\Z")
 # A line with an end on a named node: "(tdw1.south) -- (80,40)", "(a) -- (b.north east)".
-ENDS_RE = re.compile(r"(\((?:[^()]|\([^()]*\))*\))\s*(?:--|to\s*\[([^\[\]]*)\])\s*(\((?:[^()]|\([^()]*\))*\))\s*\Z")
+ENDS_RE = re.compile(r"(\((?:[^()]|\([^()]*\))*\))\s*(?:(--|-\||\|-)|to\s*\[([^\[\]]*)\])\s*(\((?:[^()]|\([^()]*\))*\))\s*\Z")
 # A text note: "\node[black, align=center, font=\small] at (40,30) {Text};".
 NOTE_RE = re.compile(rf"\\node\s*\[([^\[\]]*)\]\s*at\s*{POINT}\s*\{{(.*)\}}\s*;\s*\Z")
 # A line with a label:"(a) -- node[midway, auto, align=center] {Text} (b)", the connector may be a "to[...]".
-LABEL_RE = re.compile(r"(\((?:[^()]|\([^()]*\))*\))\s*(--|to\s*\[[^\[\]]*\])\s*node\s*\[([^\[\]]*)\]\s*\{(.*)\}\s*"
+LABEL_RE = re.compile(r"(\((?:[^()]|\([^()]*\))*\))\s*(--|-\||\|-|to\s*\[[^\[\]]*\])\s*node\s*\[([^\[\]]*)\]\s*\{(.*)\}\s*"
                       r"(\((?:[^()]|\([^()]*\))*\))\s*\Z")
 # A bent line's options: "bend left", "bend right=45", "looseness=1.5".
 BEND_RE = re.compile(rf"bend\s+(left|right)\s*(?:=\s*({NUMBER}))?\Z")
@@ -397,15 +397,17 @@ def _unnamed_shape(opts: list[str], path: str, reveal: Reveal | None, line: str)
         return _labeled(opts, path, reveal, line)
     ends = ENDS_RE.match(path)
     if ends is not None:
-        first, second = _end(ends.group(1)), _end(ends.group(3))
-        bent = _bend(ends.group(2)) if ends.group(2) is not None else (0.0, 1.0)
+        first, second = _end(ends.group(1)), _end(ends.group(4))
+        joint = ends.group(2) or ""
+        bent = _bend(ends.group(3)) if ends.group(3) is not None else (0.0, 1.0)
         if first is not None and second is not None and bent is not None:
             found = _style(opts, arrow=True)
             if found is None:
                 return None
             style, (start, end) = found
             return Arrow(first[0], first[1], second[0], second[1], style, reveal, line, start=start, end=end,
-                         pin1=first[2], pin2=second[2], bend=bent[0], looseness=bent[1])
+                         pin1=first[2], pin2=second[2], bend=bent[0], looseness=bent[1],
+                         elbow=joint if joint != "--" else "")
     found = _style(opts, arrow=False)
     if found is None:
         return None

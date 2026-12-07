@@ -33,7 +33,7 @@ from PySide6.QtWidgets import (QColorDialog, QDialog, QFrame, QGridLayout, QHBox
                                QVBoxLayout, QWidget, QWidgetAction)
 
 from . import geometry as g, pins, spots
-from .model import (DASHES, DASH_LABELS, LABEL_SIDE_LABELS, LINE_SPREADS, TEXT_SIZES, dash_pattern, DEFAULT_COLOR, DEFAULT_THICKNESS, NEW_THICKNESS, FILLED, MENU_THICKNESSES, ROUNDED, TIP_LABELS, TIPS, Arrow,
+from .model import (DASHES, DASH_LABELS, ELBOW_LABELS, LABEL_SIDE_LABELS, LINE_SPREADS, TEXT_SIZES, dash_pattern, DEFAULT_COLOR, DEFAULT_THICKNESS, NEW_THICKNESS, FILLED, MENU_THICKNESSES, ROUNDED, TIP_LABELS, TIPS, Arrow,
                     BlockArrow, Drawing, Ellipse, Pin, Rect, Spot, Style, TextNote, is_shape, line_width, reveal_for, width_pt)
 from .text_dialog import TextDialog
 from .tips import tip_shape
@@ -270,10 +270,10 @@ def _tip_path(tip_commands, at: QPointF, ux: float, uy: float, scale: float) -> 
 
 def paint_arrow(painter: QPainter, start: QPointF, end: QPointF, scale: float, width_pt: float, start_tip: str,
                 end_tip: str, color: QColor, dash: list[float] | None = None,
-                controls: tuple[QPointF, QPointF] | None = None) -> None:
+                controls: tuple[QPointF, QPointF] | None = None, corner: QPointF | None = None) -> None:
     """A line as TikZ draws it: `width_pt` points wide (at least 1 px), flat ends, stopping under its tips, and the
     tips (start_tip at `start`, end_tip at `end`) at their TikZ size. `scale`: pixels per point. `controls`: a bent
-    line's two control points (px), its tips along the curve's ends. Line and tips are one outline, filled once, so
+    line's two control points (px), its tips along the curve's ends. `corner`: where an elbowed line turns (px). Line and tips are one outline, filled once, so
     a see-through color is even where they meet."""
     dx, dy = end.x() - start.x(), end.y() - start.y()
     length = math.hypot(dx, dy)
@@ -283,7 +283,20 @@ def paint_arrow(painter: QPainter, start: QPointF, end: QPointF, scale: float, w
     cut_start, cut_end = (-shape.line_end * scale if shape is not None else 0.0 for shape in shapes)
     outline = QPainterPath()
     line = None
-    if controls is not None and length:
+    legs = None
+    if corner is not None:
+        legs = [(corner.x() - start.x(), corner.y() - start.y()), (end.x() - corner.x(), end.y() - corner.y())]
+        if not all(math.hypot(*leg) for leg in legs):
+            legs = None                 # the ends lie on one line: it is straight
+    if legs is not None:
+        first, second = (math.hypot(*leg) for leg in legs)
+        out_x, out_y = -legs[0][0] / first, -legs[0][1] / first
+        in_x, in_y = legs[1][0] / second, legs[1][1] / second
+        if first > cut_start and second > cut_end:
+            line = QPainterPath(QPointF(start.x() - out_x * cut_start, start.y() - out_y * cut_start))
+            line.lineTo(corner)
+            line.lineTo(QPointF(end.x() - in_x * cut_end, end.y() - in_y * cut_end))
+    elif controls is not None and length:
         curve = QPainterPath(start)
         curve.cubicTo(controls[0], controls[1], end)
         for which, (frm, to) in enumerate(((controls[0], start), (controls[1], end))):
@@ -307,6 +320,7 @@ def paint_arrow(painter: QPainter, start: QPointF, end: QPointF, scale: float, w
         stroker = QPainterPathStroker()
         stroker.setWidth(max(1.0, width_pt * scale))
         stroker.setCapStyle(Qt.PenCapStyle.FlatCap)
+        stroker.setJoinStyle(Qt.PenJoinStyle.MiterJoin)
         if dash is not None:            # in multiples of the line's width, as Qt takes it
             stroker.setDashPattern(dash)
         outline = stroker.createStroke(line)
@@ -1435,8 +1449,28 @@ class DrawOverlay(QWidget):
         return menu
 
     def straighten(self) -> None:
-        """Make the selected bent line straight."""
-        self._restyle(lambda shape: replace(shape, bend=0.0, looseness=1.0) if isinstance(shape, Arrow) else shape)
+        """Make the selected bent or elbowed line straight."""
+        self.set_elbow("")
+
+    def set_elbow(self, elbow: str) -> None:
+        """Give the selected lines an elbow ("-|", "|-") or none (""); a bent line is straightened first."""
+        self._restyle(lambda shape: replace(shape, bend=0.0, looseness=1.0, elbow=elbow)
+                      if isinstance(shape, Arrow) else shape)
+
+    def route_menu(self) -> QMenu:
+        """The selected line's course: straight (or bent), or with an elbow either way."""
+        menu = self._menu()
+        shape = self.selected_shape()
+        current = shape.elbow if isinstance(shape, Arrow) else None
+        tips = {"": "A straight line from end to end, written as --",
+                "-|": "Across to the end's column, then up or down to it, written as -|",
+                "|-": "Up or down to the end's row, then across to it, written as |-"}
+        for elbow, label in ELBOW_LABELS.items():
+            action = menu.addAction(label, lambda elbow=elbow: self.set_elbow(elbow))
+            action.setCheckable(True)
+            action.setChecked(elbow == current and not (elbow == "" and shape.bend))
+            action.setToolTip(tips[elbow])
+        return menu
 
     def context_menu(self) -> QMenu:
         """Right-click on the page: cut, copy, paste, delete and the drawing order of the selected shape."""
@@ -1472,6 +1506,10 @@ class DrawOverlay(QWidget):
             for label, build in entries:
                 sub = build()
                 sub.setTitle(label)
+                menu.addMenu(sub)
+            if isinstance(shape, Arrow):
+                sub = self.route_menu()
+                sub.setTitle("Route")
                 menu.addMenu(sub)
             if isinstance(shape, Arrow) and shape.bend:
                 menu.addAction("Straighten", self.straighten).setToolTip("Make the bent line straight again")
@@ -2009,8 +2047,9 @@ class DrawOverlay(QWidget):
             start, end = QPointF(*page.to_px(shape.x1, shape.y1)), QPointF(*page.to_px(shape.x2, shape.y2))
             controls = shape.controls
             controls = tuple(QPointF(*page.to_px(*c)) for c in controls) if controls is not None else None
+            corner = QPointF(*page.to_px(*shape.corner)) if shape.corner is not None else None
             paint_arrow(painter, start, end, page.rect[2] / page.size_pt[0], line_pt, shape.start, shape.end, color,
-                        pattern, controls)
+                        pattern, controls, corner)
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(color)
             for pin, at in ((shape.pin1, start), (shape.pin2, end)):
