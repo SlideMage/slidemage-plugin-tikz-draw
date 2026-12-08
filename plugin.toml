@@ -12,5 +12,8 @@ network = []
 # The plugin's slides in the SlideMage manual (manual/, SlideMage 1.3 and later): its id block, then the slides in deck order.
 manual_block = "3h"
 manual_slides = ["3ha-EN-TikZ-Drawing",
+                 "3hd-EN-TikZ-Drawing-Shapes",
+                 "3he-EN-TikZ-Drawing-Lines-Text",
                  "3hb-EN-TikZ-Drawing-Styles",
-                 "3hc-EN-TikZ-Drawing-Pinning"]
+                 "3hc-EN-TikZ-Drawing-Pinning",
+                 "3hf-EN-TikZ-Drawing-Several-Shapes"]

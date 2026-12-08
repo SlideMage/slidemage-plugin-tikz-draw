@@ -5,10 +5,14 @@ lines, arrows, block arrows and text, placed with the mouse, moved and resized w
 drawing into the slide as one block of plain TikZ, in millimeters from the page's top-left corner, which you can edit
 by hand; the next time you draw, your edits are kept.
 
-![A flow chart drawn on a slide: two boxes and a diamond joined by lines pinned to them, one with an elbow and labels, and a bent red arrow with a note; the diamond is selected and the drawing palette is above the page](docs/images/drawing.png)
+![A flow chart drawn on a slide: two boxes and a diamond joined by lines pinned to them, with labels and one bent below, and a bent red arrow with a note; the diamond is selected and the drawing palette is above the page](docs/images/drawing.png)
 
 The picture is the slide as SlideMage typesets it, with the editor's palette and the selected diamond's handles on
 top; `tools/readme_images.py` makes it again.
+
+The plugin brings six slides for the SlideMage manual (`manual/`): the toolbar, each tool with its button and
+an example of what it draws, style and steps, pinning, and turning, arranging and describing shapes.
+`tools/manual_images.py` makes their pictures and descriptions (`manual/media/`) again, typeset by SlideMage.
 
 - **Draw** with the button above the preview: pick Rectangle (R), Ellipse (E), Diamond (D), Triangle (A), Line (L)
   or Block arrow (B) and

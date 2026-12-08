@@ -1,36 +1,35 @@
 %% Included in decks: slidemage-manual
 %%
 
-% TikZ drawing plugin, manual slide 1 of 3 (2026-12-06): what the plugin does, drawing and changing shapes.
-% Synced into a project's manual (Part C, "Your plugins") while the plugin is installed.
+% TikZ drawing plugin, manual slide 1 (2026-12-06, toolbar picture and the newer tools 2026-12-08): what the plugin
+% does, the toolbar, and what the slide gets. Synced into a project's manual (Part C, "Your plugins") while the
+% plugin is installed.
 \setSlideVersion{1-0-0+}
 \begin{standardframe}{TikZ drawing: draw on the preview}
 	\small
-	The \emph{TikZ drawing} plugin lets you draw boxes, ellipses and arrows on the slide preview; the slide gets
-	one block of plain TikZ, which you can edit by hand.
-	\par\medskip
+	The \emph{TikZ drawing} plugin lets you draw shapes, lines and text on the slide preview; the slide gets plain
+	TikZ, which you can edit by hand.
+	\par\smallskip
+	\centering\includegraphics[width=0.82\linewidth]{media/extensions/plugin-tikz-draw/toolbar.png}\par
+	\raggedright\smallskip
 	\begin{columns}[T,onlytextwidth]
 		\begin{column}{0.49\linewidth}
-			\shrinklists{1}
-			\textbf{Drawing}
+			\shrinklists{2}
+			\textbf{The toolbar}
 			\begin{itemize}
-				\item The draw button above the preview opens the toolbar; \emph{Esc} closes it
-				\item Rectangle (R), Ellipse (E), Line (L), Block arrow (B): drag, or click for a default size
-				\item Shift: a square, a circle or a straight line; Alt: no snapping
-			\end{itemize}
-			\textbf{Changing}
-			\begin{itemize}
-				\item Select (V): drag to move, drag a handle to resize; arrow keys nudge, Delete removes
+				\item The draw button above the preview opens it; \emph{Esc} or
+				      \raisebox{-0.25em}{\includegraphics[height=1.1em]{media/extensions/plugin-tikz-draw/button-close.png}}
+				      closes it
+				\item Left the tools, right the selected shape's style, text, pins, picture, order and
+				      \emph{Delete}; the right-click menu has the same
 			\end{itemize}
 		\end{column}
 		\begin{column}{0.47\linewidth}
-			\shrinklists{1}
+			\shrinklists{2}
 			\textbf{In the slide}
 			\begin{itemize}
-				\item One block at the end of the frame, so it lies on top of the slide
-				\item Your own edits there are kept the next time you draw
+				\item One block at the end of the frame, on top of the slide; your edits there are kept
 				\item Each change is one undo step in the \emph{Source} view
-				\item Ctrl+C, X and V copy, cut and paste shapes, also into the \emph{Source} view
 			\end{itemize}
 		\end{column}
 	\end{columns}
