@@ -231,7 +231,8 @@ def main() -> None:
         entry["used_on"] = {slide.name.split("-", 1)[0]: {} for slide in sorted((ROOT / "manual" / "slides").glob("*.tex"))
                             if path in slide.read_text(encoding="utf-8")}
     store = {"version": 2, "images": dict(sorted(entries.items()))}
-    (MEDIA / "alt-text.json").write_text(json.dumps(store, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    (MEDIA / "alt-text.json").write_text(json.dumps(store, indent=1, ensure_ascii=False) + "\n", encoding="utf-8",
+                                         newline="\n")
     del app
 
 
