@@ -1,0 +1,55 @@
+%% Included in decks: slidemage-manual
+%%
+
+% TikZ drawing plugin, manual slide (2026-12-08): the shape tools, each with its button and an example of what it
+% draws (pictures from tools/manual_images.py).
+\setSlideVersion{1-0-0}
+\begin{standardframe}{TikZ drawing: shapes}
+	\small
+	Pick a tool, then drag on the preview from one corner of the shape's box to the other, or click for a default
+	size. \emph{Shift} keeps the box square; \emph{Alt} draws off the 0.5\,mm grid.
+	\par\medskip
+	\begin{columns}[T,onlytextwidth]
+		\begin{column}{0.49\linewidth}
+			\begin{minipage}[c]{0.36\linewidth}
+				\includegraphics[width=\linewidth]{media/extensions/plugin-tikz-draw/example-rectangle.png}
+			\end{minipage}\hfill
+			\begin{minipage}[c]{0.6\linewidth}\raggedright
+				\raisebox{-0.3em}{\includegraphics[height=1.3em]{media/extensions/plugin-tikz-draw/tool-rect.png}}
+				\textbf{Rectangle} (R)\par
+				\footnotesize Text in it: double-click. Fill, transparency and rounded corners from the toolbar
+			\end{minipage}
+			\par\medskip
+			\begin{minipage}[c]{0.36\linewidth}
+				\includegraphics[width=\linewidth]{media/extensions/plugin-tikz-draw/example-ellipse.png}
+			\end{minipage}\hfill
+			\begin{minipage}[c]{0.6\linewidth}\raggedright
+				\raisebox{-0.3em}{\includegraphics[height=1.3em]{media/extensions/plugin-tikz-draw/tool-ellipse.png}}
+				\textbf{Ellipse} (E)\par
+				\footnotesize Drawn in the box you drag; with \emph{Shift} a circle
+			\end{minipage}
+		\end{column}
+		\begin{column}{0.49\linewidth}
+			\begin{minipage}[c]{0.36\linewidth}
+				\includegraphics[width=\linewidth]{media/extensions/plugin-tikz-draw/example-diamond.png}
+			\end{minipage}\hfill
+			\begin{minipage}[c]{0.6\linewidth}\raggedright
+				\raisebox{-0.3em}{\includegraphics[height=1.3em]{media/extensions/plugin-tikz-draw/tool-diamond.png}}
+				\textbf{Diamond} (D)\par
+				\footnotesize Its corners at the middles of the box's sides; good for a decision in a flow chart
+			\end{minipage}
+			\par\medskip
+			\begin{minipage}[c]{0.36\linewidth}
+				\includegraphics[width=\linewidth]{media/extensions/plugin-tikz-draw/example-triangle.png}
+			\end{minipage}\hfill
+			\begin{minipage}[c]{0.6\linewidth}\raggedright
+				\raisebox{-0.3em}{\includegraphics[height=1.3em]{media/extensions/plugin-tikz-draw/tool-triangle.png}}
+				\textbf{Triangle} (A)\par
+				\footnotesize Its point at the top middle of the box; turn it with the round handle
+			\end{minipage}
+		\end{column}
+	\end{columns}
+	\par\medskip
+	\footnotesize Every shape takes text, fill, line color, thickness and line style, and lines can be pinned to its
+	corners, side middles and center.
+\end{standardframe}

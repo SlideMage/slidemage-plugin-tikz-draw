@@ -1,0 +1,44 @@
+%% Included in decks: slidemage-manual
+%%
+
+% TikZ drawing plugin, manual slide (2026-12-08): turning shapes, several shapes at once, lining them up, and
+% pictures with a description (pictures from tools/manual_images.py).
+\setSlideVersion{1-0-0}
+\begin{standardframe}{TikZ drawing: turn, arrange, describe}
+	\small
+	\begin{columns}[T,onlytextwidth]
+		\begin{column}{0.47\linewidth}
+			\begin{minipage}[c]{0.36\linewidth}
+				\includegraphics[width=\linewidth]{media/extensions/plugin-tikz-draw/example-rotated.png}
+			\end{minipage}\hfill
+			\begin{minipage}[c]{0.6\linewidth}\raggedright
+				\textbf{Turn}\par
+				\footnotesize Drag the round handle above a shape or text (\emph{Shift}: 15° steps), or right-click
+				\emph{Rotate}: a quarter turn either way, or upright again
+			\end{minipage}
+			\par\medskip
+			\begin{minipage}[c]{0.36\linewidth}
+				\includegraphics[width=\linewidth]{media/extensions/plugin-tikz-draw/example-aligned.png}
+			\end{minipage}\hfill
+			\begin{minipage}[c]{0.6\linewidth}\raggedright
+				\textbf{Several at once}\par
+				\footnotesize \emph{Shift}-click, drag a frame around them, or \emph{Ctrl+A}. They move, resize and
+				turn together by one frame; right-click \emph{Align and distribute} lines them up. While you drag,
+				guides snap edges and middles to other shapes
+			\end{minipage}
+		\end{column}
+		\begin{column}{0.49\linewidth}
+			\raisebox{-0.3em}{\includegraphics[height=1.3em]{media/extensions/plugin-tikz-draw/button-picture.png}}
+			\textbf{Pictures with a description}\par
+			\footnotesize A diagram that carries information needs a description for screen readers and the
+			transcript. Select its shapes and press the picture button: they become one picture,
+			\SMCode{tikz:<slide id>-tikz}, listed on the \emph{Images} page for its description (the AI can
+			draft it).
+			\par\smallskip
+			\includegraphics[width=\linewidth]{media/extensions/plugin-tikz-draw/described-picture.png}
+			\par\smallskip
+			A click selects the whole picture, a second click one shape in it. The button again, or right-click
+			\emph{Take out of the picture}, takes shapes out.
+		\end{column}
+	\end{columns}
+\end{standardframe}

@@ -333,6 +333,17 @@ def new_block(drawing: Drawing, indent: str = "\t") -> str:
     return "\n".join(lines)
 
 
+def new_illustration(drawing: Drawing, name: str, indent: str = "\t") -> str:
+    """A described picture's block (illustrations.py): a tikzillustration with the id `name`, placed as the drawing's
+    picture is, with `drawing`'s items as its body; no line break at the end."""
+    inner = indent + "\t"
+    lines = [f"{indent}\\vbox to 0pt{{\\vss\\begin{{tikzillustration}}[{OPTIONS}",
+             f"{inner}\t{OPTIONS_2}{{{name}}}"]
+    lines += [inner + line for line in body_lines(drawing)]
+    lines.append(f"{indent}\\end{{tikzillustration}}}}")
+    return "\n".join(lines)
+
+
 def custom_color(rgb: str) -> str:
     """The name of the custom color RRGGBB ("3366CC" -> "tdraw-3366CC")."""
     if not re.fullmatch(r"[0-9A-Fa-f]{6}", rgb):

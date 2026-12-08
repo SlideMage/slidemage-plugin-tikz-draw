@@ -5,10 +5,14 @@ lines, arrows, block arrows and text, placed with the mouse, moved and resized w
 drawing into the slide as one block of plain TikZ, in millimeters from the page's top-left corner, which you can edit
 by hand; the next time you draw, your edits are kept.
 
-![A flow chart drawn on a slide: two boxes and a diamond joined by lines pinned to them, one with an elbow and labels, and a bent red arrow with a note; the diamond is selected and the drawing palette is above the page](docs/images/drawing.png)
+![A flow chart drawn on a slide: two boxes and a diamond joined by lines pinned to them, with labels and one bent below, and a bent red arrow with a note; the diamond is selected and the drawing palette is above the page](docs/images/drawing.png)
 
 The picture is the slide as SlideMage typesets it, with the editor's palette and the selected diamond's handles on
 top; `tools/readme_images.py` makes it again.
+
+The plugin brings six slides for the SlideMage manual (`manual/`): the toolbar, each tool with its button and
+an example of what it draws, style and steps, pinning, and turning, arranging and describing shapes.
+`tools/manual_images.py` makes their pictures and descriptions (`manual/media/`) again, typeset by SlideMage.
 
 - **Draw** with the button above the preview: pick Rectangle (R), Ellipse (E), Diamond (D), Triangle (A), Line (L)
   or Block arrow (B) and
@@ -117,6 +121,16 @@ top; `tools/readme_images.py` makes it again.
   Shapes hidden on the step on show are drawn faint. A shape shown on the slide's last step is written with
   `\deckrevealfinal` (the instructor deck builds it step by step, the other versions show it at once); a shape hidden
   on the last step with `\deckonly<...>[instructor]`, so the versions that show only the final page leave it out.
+- **Pictures with a description:** a diagram that carries information should have a description, for screen
+  readers, the slide's transcript and the PDF's tags. Select its shapes and press the picture button (or pick *Make
+  one picture with a description* in the right-click menu): they become one picture, written as SlideMage's
+  `tikzillustration` with the id `<slide id>-tikz` (`-tikz2`, ... for more on a slide). The Images page lists it as
+  `tikz:<id>`, where you write its description or let the AI draft one from a rendering of the picture alone. A
+  click on one of its shapes selects the whole picture (a dotted frame shows its name), a second click that shape
+  alone. Combining shapes with one already in a picture adds them to it; the picture button, or *Take out of the
+  picture*, takes the selected shapes out again, and a picture without shapes is gone. A picture is complete in
+  itself: its lines pin only to its own shapes (an end pinned to a word or to a shape outside comes free), while the
+  slide's other lines may pin to it. Pictures lie under the slide's other shapes.
 - **On top:** the drawing is typeset last in the frame, so it lies over the slide's text, pictures and blocks.
 - **Undo** is the Source view's: every change is one undo step there. Esc or the close button (X) leaves drawing.
 
@@ -157,6 +171,22 @@ the plugin does not understand is kept as it is, and a line you edited is rewrit
 A custom color gets a `\definecolor{tdraw-RRGGBB}{HTML}{RRGGBB}` line, kept while a shape uses it. If the opening
 of the block is changed beyond recognition, the plugin leaves the slide alone and says so.
 
+Shapes combined into a picture with a description go into a `tikzillustration` of their own, between the comment line
+and the picture of the other shapes, with the same options (a custom color they use is defined in it again):
+
+```latex
+	% TikZ drawing (the TikZ drawing plugin reads and writes this block; plain TikZ, edit freely)
+	\vbox to 0pt{\vss\begin{tikzillustration}[remember picture, overlay,
+			shift={(current page.north west)}, x=1mm, y=-1mm, c_custom_red, thick]{1pn-tikz}
+		\draw (20,30) rectangle (60,50);
+		\draw[-{Stealth}] (60,40) -- (100,40);
+	\end{tikzillustration}}
+	\vbox to 0pt{\vss\begin{tikzpicture}[remember picture, overlay,
+			shift={(current page.north west)}, x=1mm, y=-1mm, c_custom_red, thick]
+		\draw (95,40) ellipse [x radius=15, y radius=8];
+	\end{tikzpicture}}
+```
+
 ### Layout
 
 Everything but `overlay.py` (the Qt overlay) is pure Python: `model.py` (shapes, styles, the drawing order),
@@ -164,7 +194,8 @@ Everything but `overlay.py` (the Qt overlay) is pure Python: `model.py` (shapes,
 `tikz_write.py` and `tikz_read.py` (one TikZ line per shape, both ways), `source_block.py` (finding, inserting,
 rewriting and removing the block in a slide's text), `pins.py` (wrapping and unwrapping words, where a node is on
 the page from SlideMage's page words, the reveal step a word passes on) and `spots.py` (ends pinned to other shapes'
-points: the points, names, and keeping the drawing valid TikZ).
+points: the points, names, and keeping the drawing valid TikZ), `illustrations.py` (pictures with a description:
+their ids, combining shapes, keeping each one complete in itself).
 
 ### Tests
 

@@ -1,0 +1,389 @@
+{
+ "version": 2,
+ "images": {
+  "media/extensions/plugin-tikz-draw/button-close.png": {
+   "role": "decorative",
+   "status": "auto",
+   "short": "",
+   "long": "",
+   "source": "Own illustration (TikZ drawing plugin, tools/manual_images.py).",
+   "takeaway_default": "",
+   "drafted_by": "claude-opus-5.5 (manual build)",
+   "used_on": {
+    "3ha": {}
+   }
+  },
+  "media/extensions/plugin-tikz-draw/button-color.png": {
+   "role": "decorative",
+   "status": "auto",
+   "short": "",
+   "long": "",
+   "source": "Own illustration (TikZ drawing plugin, tools/manual_images.py).",
+   "takeaway_default": "",
+   "drafted_by": "claude-opus-5.5 (manual build)",
+   "used_on": {
+    "3hb": {}
+   }
+  },
+  "media/extensions/plugin-tikz-draw/button-dash.png": {
+   "role": "decorative",
+   "status": "auto",
+   "short": "",
+   "long": "",
+   "source": "Own illustration (TikZ drawing plugin, tools/manual_images.py).",
+   "takeaway_default": "",
+   "drafted_by": "claude-opus-5.5 (manual build)",
+   "used_on": {
+    "3hb": {}
+   }
+  },
+  "media/extensions/plugin-tikz-draw/button-fill.png": {
+   "role": "decorative",
+   "status": "auto",
+   "short": "",
+   "long": "",
+   "source": "Own illustration (TikZ drawing plugin, tools/manual_images.py).",
+   "takeaway_default": "",
+   "drafted_by": "claude-opus-5.5 (manual build)",
+   "used_on": {
+    "3hb": {}
+   }
+  },
+  "media/extensions/plugin-tikz-draw/button-layer.png": {
+   "role": "decorative",
+   "status": "auto",
+   "short": "",
+   "long": "",
+   "source": "Own illustration (TikZ drawing plugin, tools/manual_images.py).",
+   "takeaway_default": "",
+   "drafted_by": "claude-opus-5.5 (manual build)",
+   "used_on": {
+    "3hb": {}
+   }
+  },
+  "media/extensions/plugin-tikz-draw/button-picture.png": {
+   "role": "decorative",
+   "status": "auto",
+   "short": "",
+   "long": "",
+   "source": "Own illustration (TikZ drawing plugin, tools/manual_images.py).",
+   "takeaway_default": "",
+   "drafted_by": "claude-opus-5.5 (manual build)",
+   "used_on": {
+    "3hf": {}
+   }
+  },
+  "media/extensions/plugin-tikz-draw/button-pin.png": {
+   "role": "decorative",
+   "status": "auto",
+   "short": "",
+   "long": "",
+   "source": "Own illustration (TikZ drawing plugin, tools/manual_images.py).",
+   "takeaway_default": "",
+   "drafted_by": "claude-opus-5.5 (manual build)",
+   "used_on": {
+    "3hc": {}
+   }
+  },
+  "media/extensions/plugin-tikz-draw/button-round.png": {
+   "role": "decorative",
+   "status": "auto",
+   "short": "",
+   "long": "",
+   "source": "Own illustration (TikZ drawing plugin, tools/manual_images.py).",
+   "takeaway_default": "",
+   "drafted_by": "claude-opus-5.5 (manual build)",
+   "used_on": {
+    "3hb": {}
+   }
+  },
+  "media/extensions/plugin-tikz-draw/button-text.png": {
+   "role": "decorative",
+   "status": "auto",
+   "short": "",
+   "long": "",
+   "source": "Own illustration (TikZ drawing plugin, tools/manual_images.py).",
+   "takeaway_default": "",
+   "drafted_by": "claude-opus-5.5 (manual build)",
+   "used_on": {
+    "3hb": {},
+    "3he": {}
+   }
+  },
+  "media/extensions/plugin-tikz-draw/button-tip.png": {
+   "role": "decorative",
+   "status": "auto",
+   "short": "",
+   "long": "",
+   "source": "Own illustration (TikZ drawing plugin, tools/manual_images.py).",
+   "takeaway_default": "",
+   "drafted_by": "claude-opus-5.5 (manual build)",
+   "used_on": {
+    "3hb": {},
+    "3he": {}
+   }
+  },
+  "media/extensions/plugin-tikz-draw/button-width.png": {
+   "role": "decorative",
+   "status": "auto",
+   "short": "",
+   "long": "",
+   "source": "Own illustration (TikZ drawing plugin, tools/manual_images.py).",
+   "takeaway_default": "",
+   "drafted_by": "claude-opus-5.5 (manual build)",
+   "used_on": {
+    "3hb": {}
+   }
+  },
+  "media/extensions/plugin-tikz-draw/described-picture.png": {
+   "role": "informative",
+   "status": "auto",
+   "short": "Two blue boxes, Plan and Do, joined by an arrow, selected as one picture.",
+   "long": "The boxes and the arrow each have a dashed selection frame; a dotted frame around all three is labeled Picture tikz:zz1-tikz, and the frame around the selection has handles at its corners and sides and a round rotation handle above.",
+   "source": "Own illustration (TikZ drawing plugin, tools/manual_images.py).",
+   "takeaway_default": "",
+   "drafted_by": "claude-opus-5.5 (manual build)",
+   "used_on": {
+    "3hf": {}
+   }
+  },
+  "media/extensions/plugin-tikz-draw/example-aligned.png": {
+   "role": "informative",
+   "status": "auto",
+   "short": "Three blue boxes of different heights in a row, their tops on one line and equal gaps between them.",
+   "long": "",
+   "source": "Own illustration (TikZ drawing plugin, tools/manual_images.py).",
+   "takeaway_default": "",
+   "drafted_by": "claude-opus-5.5 (manual build)",
+   "used_on": {
+    "3hf": {}
+   }
+  },
+  "media/extensions/plugin-tikz-draw/example-block-arrow.png": {
+   "role": "informative",
+   "status": "auto",
+   "short": "A broad blue arrow pointing right, with a light blue fill.",
+   "long": "",
+   "source": "Own illustration (TikZ drawing plugin, tools/manual_images.py).",
+   "takeaway_default": "",
+   "drafted_by": "claude-opus-5.5 (manual build)",
+   "used_on": {
+    "3he": {}
+   }
+  },
+  "media/extensions/plugin-tikz-draw/example-diamond.png": {
+   "role": "informative",
+   "status": "auto",
+   "short": "A blue diamond standing on its point, with a question mark in its middle.",
+   "long": "",
+   "source": "Own illustration (TikZ drawing plugin, tools/manual_images.py).",
+   "takeaway_default": "",
+   "drafted_by": "claude-opus-5.5 (manual build)",
+   "used_on": {
+    "3hd": {}
+   }
+  },
+  "media/extensions/plugin-tikz-draw/example-ellipse.png": {
+   "role": "informative",
+   "status": "auto",
+   "short": "A red ellipse, wider than high, and a red circle beside it.",
+   "long": "",
+   "source": "Own illustration (TikZ drawing plugin, tools/manual_images.py).",
+   "takeaway_default": "",
+   "drafted_by": "claude-opus-5.5 (manual build)",
+   "used_on": {
+    "3hd": {}
+   }
+  },
+  "media/extensions/plugin-tikz-draw/example-line.png": {
+   "role": "informative",
+   "status": "auto",
+   "short": "Two black arrows from left to right: a straight one, and below it one bent upwards with the label yes above its middle.",
+   "long": "",
+   "source": "Own illustration (TikZ drawing plugin, tools/manual_images.py).",
+   "takeaway_default": "",
+   "drafted_by": "claude-opus-5.5 (manual build)",
+   "used_on": {
+    "3he": {}
+   }
+  },
+  "media/extensions/plugin-tikz-draw/example-pinned.png": {
+   "role": "informative",
+   "status": "auto",
+   "short": "Two small blue boxes, A at the left and B at the right and lower; a black arrow runs from the right side of A to the top of B.",
+   "long": "",
+   "source": "Own illustration (TikZ drawing plugin, tools/manual_images.py).",
+   "takeaway_default": "",
+   "drafted_by": "claude-opus-5.5 (manual build)",
+   "used_on": {
+    "3hc": {}
+   }
+  },
+  "media/extensions/plugin-tikz-draw/example-rectangle.png": {
+   "role": "informative",
+   "status": "auto",
+   "short": "A blue rectangle with a light blue fill and the word Box in its middle.",
+   "long": "",
+   "source": "Own illustration (TikZ drawing plugin, tools/manual_images.py).",
+   "takeaway_default": "",
+   "drafted_by": "claude-opus-5.5 (manual build)",
+   "used_on": {
+    "3hd": {}
+   }
+  },
+  "media/extensions/plugin-tikz-draw/example-rotated.png": {
+   "role": "informative",
+   "status": "auto",
+   "short": "A red rectangle with the word Turned, rotated 25 degrees counterclockwise.",
+   "long": "",
+   "source": "Own illustration (TikZ drawing plugin, tools/manual_images.py).",
+   "takeaway_default": "",
+   "drafted_by": "claude-opus-5.5 (manual build)",
+   "used_on": {
+    "3hf": {}
+   }
+  },
+  "media/extensions/plugin-tikz-draw/example-styles.png": {
+   "role": "informative",
+   "status": "auto",
+   "short": "Three red lines of growing thickness: solid, dashed and dotted; the dotted one has a filled circle at its start and a Latex arrow tip at its end.",
+   "long": "",
+   "source": "Own illustration (TikZ drawing plugin, tools/manual_images.py).",
+   "takeaway_default": "",
+   "drafted_by": "claude-opus-5.5 (manual build)",
+   "used_on": {
+    "3hb": {}
+   }
+  },
+  "media/extensions/plugin-tikz-draw/example-text.png": {
+   "role": "informative",
+   "status": "auto",
+   "short": "The words Free text in red italics, on their own.",
+   "long": "",
+   "source": "Own illustration (TikZ drawing plugin, tools/manual_images.py).",
+   "takeaway_default": "",
+   "drafted_by": "claude-opus-5.5 (manual build)",
+   "used_on": {
+    "3he": {}
+   }
+  },
+  "media/extensions/plugin-tikz-draw/example-triangle.png": {
+   "role": "informative",
+   "status": "auto",
+   "short": "A red triangle with its point at the top and a light red fill.",
+   "long": "",
+   "source": "Own illustration (TikZ drawing plugin, tools/manual_images.py).",
+   "takeaway_default": "",
+   "drafted_by": "claude-opus-5.5 (manual build)",
+   "used_on": {
+    "3hd": {}
+   }
+  },
+  "media/extensions/plugin-tikz-draw/tool-block.png": {
+   "role": "decorative",
+   "status": "auto",
+   "short": "",
+   "long": "",
+   "source": "Own illustration (TikZ drawing plugin, tools/manual_images.py).",
+   "takeaway_default": "",
+   "drafted_by": "claude-opus-5.5 (manual build)",
+   "used_on": {
+    "3he": {}
+   }
+  },
+  "media/extensions/plugin-tikz-draw/tool-diamond.png": {
+   "role": "decorative",
+   "status": "auto",
+   "short": "",
+   "long": "",
+   "source": "Own illustration (TikZ drawing plugin, tools/manual_images.py).",
+   "takeaway_default": "",
+   "drafted_by": "claude-opus-5.5 (manual build)",
+   "used_on": {
+    "3hd": {}
+   }
+  },
+  "media/extensions/plugin-tikz-draw/tool-ellipse.png": {
+   "role": "decorative",
+   "status": "auto",
+   "short": "",
+   "long": "",
+   "source": "Own illustration (TikZ drawing plugin, tools/manual_images.py).",
+   "takeaway_default": "",
+   "drafted_by": "claude-opus-5.5 (manual build)",
+   "used_on": {
+    "3hd": {}
+   }
+  },
+  "media/extensions/plugin-tikz-draw/tool-line.png": {
+   "role": "decorative",
+   "status": "auto",
+   "short": "",
+   "long": "",
+   "source": "Own illustration (TikZ drawing plugin, tools/manual_images.py).",
+   "takeaway_default": "",
+   "drafted_by": "claude-opus-5.5 (manual build)",
+   "used_on": {
+    "3he": {}
+   }
+  },
+  "media/extensions/plugin-tikz-draw/tool-rect.png": {
+   "role": "decorative",
+   "status": "auto",
+   "short": "",
+   "long": "",
+   "source": "Own illustration (TikZ drawing plugin, tools/manual_images.py).",
+   "takeaway_default": "",
+   "drafted_by": "claude-opus-5.5 (manual build)",
+   "used_on": {
+    "3hd": {}
+   }
+  },
+  "media/extensions/plugin-tikz-draw/tool-select.png": {
+   "role": "decorative",
+   "status": "auto",
+   "short": "",
+   "long": "",
+   "source": "Own illustration (TikZ drawing plugin, tools/manual_images.py).",
+   "takeaway_default": "",
+   "drafted_by": "claude-opus-5.5 (manual build)",
+   "used_on": {
+    "3he": {}
+   }
+  },
+  "media/extensions/plugin-tikz-draw/tool-text.png": {
+   "role": "decorative",
+   "status": "auto",
+   "short": "",
+   "long": "",
+   "source": "Own illustration (TikZ drawing plugin, tools/manual_images.py).",
+   "takeaway_default": "",
+   "drafted_by": "claude-opus-5.5 (manual build)",
+   "used_on": {}
+  },
+  "media/extensions/plugin-tikz-draw/tool-triangle.png": {
+   "role": "decorative",
+   "status": "auto",
+   "short": "",
+   "long": "",
+   "source": "Own illustration (TikZ drawing plugin, tools/manual_images.py).",
+   "takeaway_default": "",
+   "drafted_by": "claude-opus-5.5 (manual build)",
+   "used_on": {
+    "3hd": {}
+   }
+  },
+  "media/extensions/plugin-tikz-draw/toolbar.png": {
+   "role": "informative",
+   "status": "auto",
+   "short": "The drawing toolbar.",
+   "long": "A row of buttons: Select, Rectangle, Ellipse, Diamond, Triangle, Line, Block arrow and Text; then Line color, Thickness, Line style, Fill, Corner rounding, Text, the picture button, Drawing order, Delete and Close.",
+   "source": "Own illustration (TikZ drawing plugin, tools/manual_images.py).",
+   "takeaway_default": "",
+   "drafted_by": "claude-opus-5.5 (manual build)",
+   "used_on": {
+    "3ha": {}
+   }
+  }
+ }
+}

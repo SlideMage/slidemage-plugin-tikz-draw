@@ -1,38 +1,44 @@
 %% Included in decks: slidemage-manual
 %%
 
-% TikZ drawing plugin, manual slide 2 of 3 (2026-12-06): style, text in shapes, drawing order and reveal steps.
+% TikZ drawing plugin, manual slide (2026-12-06, the buttons' pictures and an example 2026-12-08): style, text in
+% shapes, drawing order and reveal steps.
 \setSlideVersion{1-0-0+}
 \begin{standardframe}{TikZ drawing: style, text and steps}
 	\small
 	\begin{columns}[T,onlytextwidth]
-		\begin{column}{0.49\linewidth}
-			\shrinklists{1}
-			\textbf{Style} (toolbar or right-click menu)
-			\begin{itemize}
-				\item Line color: red, black, the deck's theme colors or any other; thickness 0 to 2\,pt
-				\item Line style: solid, dashed or dotted
-				\item Arrow tips per end of a line: Stealth, Latex, Triangle, a circle, a bar and more
-				\item Fill with transparency; rounded corners
-				\item New shapes take the last style you picked
-			\end{itemize}
-			\textbf{Text in a shape}: select it, then the \emph{Text} button, or double-click; LaTeX works.
-			Color, size, line spacing and wrapping are set in the same dialog
+		\begin{column}{0.53\linewidth}
+			\textbf{Style}\par
+			\footnotesize Toolbar or right-click menu; new shapes take the last one picked\par\smallskip
+			\footnotesize
+			\begin{tabular}{@{}c@{\hspace{0.6em}}p{0.84\linewidth}@{}}
+				\raisebox{-0.3em}{\includegraphics[height=1.2em]{media/extensions/plugin-tikz-draw/button-color.png}} &
+				Line color: red, black, the deck's theme colors or any other\\
+				\raisebox{-0.3em}{\includegraphics[height=1.2em]{media/extensions/plugin-tikz-draw/button-width.png}} &
+				Thickness, 0 to 2\,pt\\
+				\raisebox{-0.3em}{\includegraphics[height=1.2em]{media/extensions/plugin-tikz-draw/button-dash.png}} &
+				Line style: solid, dashed or dotted\\
+				\raisebox{-0.3em}{\includegraphics[height=1.2em]{media/extensions/plugin-tikz-draw/button-tip.png}} &
+				Arrow tips, for each end of a line: Stealth, Latex, a circle, a bar and more\\
+				\raisebox{-0.3em}{\includegraphics[height=1.2em]{media/extensions/plugin-tikz-draw/button-fill.png}} &
+				Fill, with transparency\\
+				\raisebox{-0.3em}{\includegraphics[height=1.2em]{media/extensions/plugin-tikz-draw/button-round.png}} &
+				Rounded corners\\
+				\raisebox{-0.3em}{\includegraphics[height=1.2em]{media/extensions/plugin-tikz-draw/button-text.png}} &
+				\raggedright Text in the shape, or double-click it; LaTeX works. Its color, size, spacing and wrapping
+				are set there too
+			\end{tabular}
 		\end{column}
-		\begin{column}{0.47\linewidth}
-			\shrinklists{1}
+		\begin{column}{0.43\linewidth}
+			\centering\includegraphics[width=0.5\linewidth]{media/extensions/plugin-tikz-draw/example-styles.png}\par\raggedright
+			\par\smallskip
 			\textbf{Drawing order}
-			\begin{itemize}
-				\item Later shapes lie on top; PgUp and PgDn move the selected one a step, with Shift to the front
-				      or back
-			\end{itemize}
-			\textbf{Reveal steps}
-			\begin{itemize}
-				\item The selected shape has one button per reveal step: filled where it shows, struck through
-				      where it is hidden
-				\item Click a step to show or hide it there; \emph{+} shows it from a new step on
-				\item Shapes hidden on the step on show are drawn faint
-			\end{itemize}
+			\raisebox{-0.3em}{\includegraphics[height=1.2em]{media/extensions/plugin-tikz-draw/button-layer.png}}\par
+			\footnotesize Later shapes lie on top. PgUp and PgDn move the selected one a step, with Shift to the front
+			or back.\par\smallskip
+			\small\textbf{Reveal steps}\par
+			\footnotesize The selected shape has a button per reveal step, filled where it shows; click one to show or
+			hide it there, \emph{+} shows it from a new step on. Shapes hidden on the step on show are drawn faint.
 		\end{column}
 	\end{columns}
 \end{standardframe}

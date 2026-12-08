@@ -12,6 +12,7 @@ from __future__ import annotations
 import re
 from dataclasses import replace
 
+from .illustrations import ordered, self_contained
 from .model import Arrow, BlockArrow, Drawing, Ellipse, Rect, Reveal, Spot, turned
 
 BOX_CODES = tuple((x, y) for y in ("a", "m", "b") for x in ("a", "m", "b"))      # corners, middles, center
@@ -100,8 +101,9 @@ def _steps(reveal: Reveal | None, last: int) -> set[int]:
 
 
 def tidy(drawing: Drawing) -> Drawing:
-    """The drawing as valid TikZ for its pins to shapes (see the module's text)."""
-    items = list(drawing.items)
+    """The drawing as valid TikZ for its pins to shapes (see the module's text), in the order it is written: the
+    described pictures first, each pinned only within itself (illustrations.py)."""
+    items = list(self_contained(drawing).items)
     shape_at = [i for i, item in enumerate(items) if hasattr(item, "name")]
     # A name used twice: the later shape loses it.
     seen = set()
@@ -148,4 +150,4 @@ def tidy(drawing: Drawing) -> Drawing:
     used = {p.name for item in items for p in spot_pins(item)}
     items = [replace(item, name=None) if getattr(item, "name", None) and item.name not in used else item
              for item in items]
-    return replace(drawing, items=tuple(items))
+    return ordered(replace(drawing, items=tuple(items)))

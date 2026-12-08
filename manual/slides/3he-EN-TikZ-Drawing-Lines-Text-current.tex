@@ -1,0 +1,55 @@
+%% Included in decks: slidemage-manual
+%%
+
+% TikZ drawing plugin, manual slide (2026-12-08): the Line, Block arrow and Text tools, each with its button and an
+% example (pictures from tools/manual_images.py).
+\setSlideVersion{1-0-0}
+\begin{standardframe}{TikZ drawing: lines, arrows and text}
+	\small
+	\begin{columns}[T,onlytextwidth]
+		\begin{column}{0.49\linewidth}
+			\begin{minipage}[c]{0.36\linewidth}
+				\includegraphics[width=\linewidth]{media/extensions/plugin-tikz-draw/example-line.png}
+			\end{minipage}\hfill
+			\begin{minipage}[c]{0.6\linewidth}\raggedright
+				\raisebox{-0.3em}{\includegraphics[height=1.3em]{media/extensions/plugin-tikz-draw/tool-line.png}}
+				\textbf{Line} (L)\par
+				\footnotesize Drag from start to end; \emph{Shift}: in steps of 45°. Each end gets its own tip
+				\raisebox{-0.25em}{\includegraphics[height=1.1em]{media/extensions/plugin-tikz-draw/button-tip.png}}.
+				Drag the round handle in its middle sideways to bend it; double-click it for a label above, below or
+				on the line
+			\end{minipage}
+			\par\medskip
+			\begin{minipage}[c]{0.36\linewidth}
+				\includegraphics[width=\linewidth]{media/extensions/plugin-tikz-draw/example-block-arrow.png}
+			\end{minipage}\hfill
+			\begin{minipage}[c]{0.6\linewidth}\raggedright
+				\raisebox{-0.3em}{\includegraphics[height=1.3em]{media/extensions/plugin-tikz-draw/tool-block.png}}
+				\textbf{Block arrow} (B)\par
+				\footnotesize Drag from its tail to its point; handles set the shaft's width and the head's size. It can
+				be filled and hold text
+			\end{minipage}
+		\end{column}
+		\begin{column}{0.49\linewidth}
+			\begin{minipage}[c]{0.36\linewidth}
+				\includegraphics[width=\linewidth]{media/extensions/plugin-tikz-draw/example-text.png}
+			\end{minipage}\hfill
+			\begin{minipage}[c]{0.6\linewidth}\raggedright
+				\raisebox{-0.3em}{\includegraphics[height=1.3em]{media/extensions/plugin-tikz-draw/tool-text.png}}
+				\textbf{Text} (T)\par
+				\footnotesize Click where the text goes and type it; LaTeX works. It has a color, a size and a line
+				spacing, and moves like a shape
+			\end{minipage}
+			\par\medskip
+			\begin{minipage}[c]{0.36\linewidth}
+				\centering
+				\includegraphics[height=2.2em]{media/extensions/plugin-tikz-draw/tool-select.png}
+			\end{minipage}\hfill
+			\begin{minipage}[c]{0.6\linewidth}\raggedright
+				\textbf{Select} (V)\par
+				\footnotesize Click a shape to select it, drag it to move it, drag a handle to resize it. Arrow keys
+				nudge it, \emph{Delete} removes it, \emph{Ctrl+C}, \emph{X} and \emph{V} copy, cut and paste
+			\end{minipage}
+		\end{column}
+	\end{columns}
+\end{standardframe}

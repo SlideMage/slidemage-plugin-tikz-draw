@@ -1,7 +1,8 @@
 %% Included in decks: slidemage-manual
 %%
 
-% TikZ drawing plugin, manual slide 3 of 3 (2026-12-06): pinning ends and corners to words and to other shapes.
+% TikZ drawing plugin, manual slide (2026-12-06, the pin button and an example 2026-12-08): pinning ends and corners
+% to words and to other shapes.
 \setSlideVersion{1-0-0+}
 \begin{standardframe}{TikZ drawing: arrows that follow}
 	\small
@@ -18,13 +19,18 @@
 			\end{itemize}
 		\end{column}
 		\begin{column}{0.47\linewidth}
+			\begin{minipage}[c]{0.42\linewidth}
+				\includegraphics[width=\linewidth]{media/extensions/plugin-tikz-draw/example-pinned.png}
+			\end{minipage}\hfill
+			\begin{minipage}[c]{0.54\linewidth}\raggedright
+				\textbf{Pinned to another shape}\par
+				\footnotesize While you drag an end, the other shapes' corners, side middles and ends show as rings;
+				drop it on one, and it follows when that shape moves or is resized
+			\end{minipage}
+			\par\medskip
 			\shrinklists{1}
-			\textbf{Pinned to another shape}
-			\begin{itemize}
-				\item While you drag an end, the other shapes' corners, side middles and ends show as rings
-				\item Drop the end on one: it follows when that shape moves or is resized
-			\end{itemize}
 			\textbf{Turning it off}
+			\raisebox{-0.3em}{\includegraphics[height=1.2em]{media/extensions/plugin-tikz-draw/button-pin.png}}
 			\begin{itemize}
 				\item The pin button or P turns pinning off and on
 				\item Ctrl while dragging does the opposite for that drag; Shift never pins

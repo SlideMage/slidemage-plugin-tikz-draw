@@ -98,8 +98,8 @@ class Context:
         pass
 
 
-def typeset(text: str, out: Path) -> tuple[QImage, tuple[float, float]]:
-    """The slide's last page as an image WIDTH_PX wide, and its size in points."""
+def typeset(text: str, out: Path, width_px: int = WIDTH_PX) -> tuple[QImage, tuple[float, float]]:
+    """The slide's last page as an image `width_px` wide, and its size in points."""
     root = Path(tempfile.mkdtemp()) / "example"
     shutil.copytree(project.template_dir("example"), root, ignore=project._ignore_template_build_output)
     ctx = project.ProjectContext.at(root)
@@ -112,7 +112,7 @@ def typeset(text: str, out: Path) -> tuple[QImage, tuple[float, float]]:
         raise SystemExit("\n".join(log[-30:]))
     with pymupdf.open(pdf) as doc:
         page = doc[-1]
-        zoom = WIDTH_PX / page.rect.width
+        zoom = width_px / page.rect.width
         png = out.with_suffix(".page.png")
         page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom)).save(png)
         size = (page.rect.width, page.rect.height)

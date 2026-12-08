@@ -243,6 +243,7 @@ class Rect:
     name: str | None = None       # set while another shape's end is pinned to one of its points: "tds1"
     outline: str = "rectangle"    # one of OUTLINES
     rotate: float = 0.0           # degrees about the center, counterclockwise as seen
+    illustration: str | None = None  # the described picture it belongs to (tikzillustration's id), None: none
 
     def __post_init__(self) -> None:
         if self.outline not in OUTLINES:
@@ -256,7 +257,8 @@ class Rect:
 
     def _key(self) -> tuple:
         free = tuple(None if pin is not None else value for value, pin in zip(self._sides(), self.side_pins))
-        return free, self.style, self.reveal, self.side_pins, self.name, self.outline, self.rotate, *text_key(self)
+        return (free, self.style, self.reveal, self.side_pins, self.name, self.outline, self.rotate, self.illustration,
+                *text_key(self))
 
     @property
     def corners(self) -> list[tuple[float, float]] | None:
@@ -305,6 +307,7 @@ class Ellipse:
     text_spread: float | None = None  # line spacing (\linespread{1.5}), None: the font's own
     name: str | None = None       # set while another shape's end is pinned to one of its points: "tds1"
     rotate: float = 0.0           # degrees about the center, counterclockwise as seen
+    illustration: str | None = None  # the described picture it belongs to (tikzillustration's id), None: none
 
     def __post_init__(self) -> None:
         _check_turn(self)
@@ -314,7 +317,7 @@ class Ellipse:
 
     def _key(self) -> tuple:
         free = tuple(None if pin is not None else value for value, pin in zip(self._sides(), self.side_pins))
-        return free, self.style, self.reveal, self.side_pins, self.name, self.rotate, *text_key(self)
+        return free, self.style, self.reveal, self.side_pins, self.name, self.rotate, self.illustration, *text_key(self)
 
     def __eq__(self, other) -> bool:
         """Equal when written alike: a pinned side's place does not count, a free side's does."""
@@ -428,6 +431,7 @@ class Arrow:
     text_wrap: bool = False        # a label never wraps: it breaks only at its line breaks (kept for the text dialog)
     text_spread: float | None = None  # line spacing (\linespread{1.5}), None: the font's own
     label: str = "above"          # where the label sits: one of LABEL_SIDES
+    illustration: str | None = None  # the described picture it belongs to (tikzillustration's id), None: none
 
     def __post_init__(self) -> None:
         for tip in (self.start, self.end):
@@ -454,7 +458,7 @@ class Arrow:
     def _key(self) -> tuple:
         bend = (self.bend, self.looseness) if self.bend else (0.0, 1.0)
         label = (self.label,) if self.text else ()
-        return (self.style, self.reveal, self.start, self.end, self.pin1, self.pin2, self.name, bend,
+        return (self.style, self.reveal, self.start, self.end, self.pin1, self.pin2, self.name, bend, self.illustration,
                 *text_key(self), *label)
 
     def __hash__(self) -> int:
@@ -522,7 +526,7 @@ def _free_ends(shape) -> list:
 
 def _block_key(shape) -> tuple:
     return (shape.shaft, shape.head, shape.head_length, shape.style, shape.reveal, shape.pin1, shape.pin2, shape.name,
-            *text_key(shape))
+            shape.illustration, *text_key(shape))
 
 
 @dataclass(frozen=True)
@@ -550,6 +554,7 @@ class BlockArrow:
     text_wrap: bool = True         # wrap at the shape's width (text width=...), else only at line breaks
     text_spread: float | None = None  # line spacing (\linespread{1.5}), None: the font's own
     name: str | None = None       # set while another shape's end is pinned to one of its points: "tds1"
+    illustration: str | None = None  # the described picture it belongs to (tikzillustration's id), None: none
 
     def __eq__(self, other) -> bool:
         """Equal when written alike: a pinned end's coordinates do not count, a free end's do."""
@@ -629,6 +634,7 @@ class Unknown:
     written back unchanged and in place."""
 
     text: str
+    illustration: str | None = None  # the described picture it belongs to (tikzillustration's id), None: none
 
 
 @dataclass(frozen=True)
@@ -646,6 +652,7 @@ class TextNote:
     text_size: str | None = None   # one of TEXT_SIZES (font=\small), None: the slide's size
     text_spread: float | None = None  # line spacing (\linespread{1.5}), None: the font's own
     rotate: float = 0.0           # degrees about its point, counterclockwise as seen
+    illustration: str | None = None  # the described picture it belongs to (tikzillustration's id), None: none
 
     def __post_init__(self) -> None:
         if not self.text.strip():

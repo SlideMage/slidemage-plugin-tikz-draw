@@ -563,13 +563,14 @@ class Block:
     indent: str
 
 
-def read_block(text: str) -> Block | None:
-    """The block's parts, None when `text` has no \\begin{tikzpicture}[...] ... \\end{tikzpicture} to read."""
-    begin = text.find("\\begin{tikzpicture}")
-    end = text.rfind("\\end{tikzpicture}")
+def read_block(text: str, environment: str = "tikzpicture") -> Block | None:
+    """The block's parts, None when `text` has no \\begin{tikzpicture}[...] ... \\end{tikzpicture} to read (or the
+    `environment` given: a described picture's tikzillustration, whose id after the options stays in the opening)."""
+    begin = text.find(f"\\begin{{{environment}}}")
+    end = text.rfind(f"\\end{{{environment}}}")
     if begin < 0 or end < begin:
         return None
-    position = begin + len("\\begin{tikzpicture}")
+    position = begin + len(f"\\begin{{{environment}}}")
     while position < len(text) and text[position] in " \t":
         position += 1
     if position < len(text) and text[position] == "[":
