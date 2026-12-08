@@ -4,23 +4,30 @@
 closes the frame when the slide has none, so it is typeset last and lies on top), take it out. Pure Python, no Qt; texts have "\\n" line ends
 (Host.slide_text gives them so).
 
-The block is found by its comment line ("% TikZ drawing ..."). From there it runs to the end of the line with the
-first \\end{tikzpicture}. A comment line whose picture cannot be read (the \\vbox wrapper or the picture removed by
-hand) makes the slide's drawing not editable here: BlockError, and nothing is written.
+The block is found by its comment line ("% TikZ drawing ..."). From there it runs over the described pictures
+(illustrations.py: one \\vbox{...tikzillustration...} each, if any) to the end of the line with the first
+\\end{tikzpicture}, the picture of the slide's other shapes. A comment line whose pictures cannot be read (the
+\\vbox wrapper or the picture removed by hand) makes the slide's drawing not editable here: BlockError, and nothing is
+written.
 """
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
+from .illustrations import ids, part
 from .model import Drawing
 from .tikz_read import Block, read_block, write_block
-from .tikz_write import new_block
+from .tikz_write import new_block, new_illustration
 
 COMMENT_PREFIX = "% TikZ drawing"
 TOO_CHANGED = "This slide's drawing was changed by hand too much to edit here."
 NO_FRAME = "This slide has no frame environment to draw in."
 FRAME_RE = re.compile(r"^([ \t]*)\\begin\{(\w*frame)\}", re.MULTILINE)
+WRAPPER = r"\s*\\vbox\s+to\s+0pt\s*\{\s*\\vss\s*"
+ILLUSTRATION_OPENING_RE = re.compile(WRAPPER + r"\\begin\{tikzillustration\}")
+ILLUSTRATION_ID_RE = re.compile(r"\\begin\{tikzillustration\}\s*(?:\[[^\]]*\])?\s*\{([^{}]*)\}")
+ILLUSTRATION_END = "\\end{tikzillustration}"
 
 
 class BlockError(Exception):
@@ -30,11 +37,23 @@ class BlockError(Exception):
 @dataclass(frozen=True)
 class Found:
     """The block's span in the text (from its comment line's start to after its last line's line break) and what
-    was read from it."""
+    was read from it: the comment line, the described pictures (id, block) and the picture of the slide's other
+    shapes (`block`)."""
 
     start: int
     end: int
     block: Block
+    pictures: tuple[tuple[str, Block], ...] = ()
+    comment: str = ""
+
+    @property
+    def drawing(self) -> Drawing:
+        """Every item: the described pictures' (each with its id), then the others; every custom color."""
+        items, colors = [], list(self.block.drawing.colors)
+        for name, block in self.pictures:
+            items += [replace(item, illustration=name) for item in block.drawing.items]
+            colors += [c for c in block.drawing.colors if c[0] not in {n for n, _ in colors}]
+        return Drawing(tuple(items) + self.block.drawing.items, tuple(colors))
 
 
 def _comment_line(text: str) -> int | None:
@@ -56,21 +75,33 @@ def find(text: str) -> Found | None:
     if start is None:
         return None
     after_comment = _line_end(text, start)
-    opening = re.match(r"\s*\\vbox\s+to\s+0pt\s*\{\s*\\vss\s*\\begin\{tikzpicture\}", text[after_comment:])
-    end_tag = text.find("\\end{tikzpicture}", after_comment)
+    pictures, position = [], after_comment
+    while ILLUSTRATION_OPENING_RE.match(text, position):
+        close = text.find(ILLUSTRATION_END, position)
+        name = ILLUSTRATION_ID_RE.search(text, position, close if close >= 0 else len(text))
+        if close < 0 or name is None or not name.group(1).strip():
+            raise BlockError(TOO_CHANGED)
+        stop = _line_end(text, close)
+        block = read_block(text[position:stop], "tikzillustration")
+        if block is None:
+            raise BlockError(TOO_CHANGED)
+        pictures.append((name.group(1).strip(), block))
+        position = stop
+    opening = re.compile(WRAPPER + r"\\begin\{tikzpicture\}").match(text, position)
+    end_tag = text.find("\\end{tikzpicture}", position)
     if opening is None or end_tag < 0:
         raise BlockError(TOO_CHANGED)
     end = _line_end(text, end_tag)
-    block = read_block(text[start:end])
+    block = read_block(text[position:end])
     if block is None:
         raise BlockError(TOO_CHANGED)
-    return Found(start, end, block)
+    return Found(start, end, block, tuple(pictures), text[start:after_comment])
 
 
 def drawing_of(text: str) -> Drawing:
     """The slide's drawing; an empty one when it has no block. BlockError as find()."""
     found = find(text)
-    return found.block.drawing if found is not None else Drawing()
+    return found.drawing if found is not None else Drawing()
 
 
 def _skip_arguments(text: str, position: int) -> int:
@@ -146,19 +177,34 @@ def _insert(text: str, position: int, block_text: str) -> str:
     return text[:position] + prefix + block_text + text[position:]
 
 
+def _written(drawing: Drawing, found: Found | None, indent: str) -> str:
+    """The block's text for `drawing`: the comment line, a described picture for each of its pictures, the picture of
+    its other shapes; the found block's openings and closings as they were. Ends with a line break."""
+    if found is None:
+        comment, main = (new_block(part(drawing, None), indent) + "\n").split("\n", 1)
+        comment += "\n"
+    else:
+        comment, main = found.comment, write_block(found.block, part(drawing, None))
+        indent = re.match(r"[ \t]*", comment).group(0)
+    have = dict(found.pictures) if found is not None else {}
+    pictures = [write_block(have[name], part(drawing, name)) if name in have
+                else new_illustration(part(drawing, name), name, indent) for name in ids(drawing)]
+    text = comment + "".join(p if p.endswith("\n") else p + "\n" for p in pictures) + main
+    return text if text.endswith("\n") else text + "\n"
+
+
 def with_drawing(text: str, drawing: Drawing) -> str:
     """`text` with `drawing` as the slide's drawing: its block rewritten (opening and closing as they were), inserted
     before the line that closes the frame when there is none, removed when the drawing is empty. A block elsewhere in
     the frame (earlier builds wrote it after the frame's opening line, where the slide's content covered it)
-    moves to the frame's end. BlockError as find() and insert_point()."""
+    moves to the frame's end. Shapes in a described picture (illustrations.py) go into its tikzillustration, before
+    the picture of the others. BlockError as find() and insert_point()."""
     found = find(text)
     empty = not drawing.items
     if found is not None:
         if empty:
             return text[:found.start] + text[found.end:]
-        block_text = write_block(found.block, drawing)
-        if not block_text.endswith("\n"):
-            block_text += "\n"
+        block_text = _written(drawing, found, "")
         if _at_frame_end(text, found):
             if not text[:found.end].endswith("\n"):
                 block_text = block_text[:-1]
@@ -169,7 +215,7 @@ def with_drawing(text: str, drawing: Drawing) -> str:
     if empty:
         return text
     position, indent = insert_point(text)
-    return _insert(text, position, new_block(drawing, indent) + "\n")
+    return _insert(text, position, _written(drawing, None, indent))
 
 
 def without_drawing(text: str) -> str:

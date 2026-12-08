@@ -22,7 +22,7 @@ import pymupdf  # noqa: E402
 from slidemage import project  # noqa: E402
 
 from tikz_draw import geometry as g  # noqa: E402
-from tikz_draw.model import Arrow, Drawing, Ellipse, Rect, Reveal, Style  # noqa: E402
+from tikz_draw.model import Arrow, Drawing, Ellipse, Rect, Reveal, Spot, Style  # noqa: E402
 from tikz_draw.source_block import with_drawing  # noqa: E402
 
 SLIDE = "\\setSlideVersion{1-0-0}\n\\begin{standardframe}{Title}\n\tSome text.\n\\end{standardframe}\n"
@@ -51,6 +51,7 @@ def render(tmp_path_factory):
                          for s in line["spans"]] for page in doc]
             return [(page.get_drawings(), page.get_text("words")) for page in doc]
 
+    render.ctx = ctx
     return render
 
 
@@ -464,3 +465,26 @@ def test_turned_shapes_compile_through_their_turned_corners_with_their_text_turn
     assert y1 - y0 > 6                                  # turned: its box much taller than a line of text
     x0, y0, x1, y1 = found["November"]
     assert math.dist(((x0 + x1) / 2, (y0 + y1) / 2), (110, 50)) < 1 and y1 - y0 > 6
+
+
+def test_a_described_picture_compiles_in_place_and_renders_on_its_own_for_the_ai(render):
+    from slidemage import tikz_render
+    from tikz_draw.model import TextNote
+    drawing = Drawing((Rect(20, 30, 60, 50, name="tds1", illustration="zz1-tikz"),
+                       Arrow(60, 40, 100, 40, pin1=Spot("tds1", "b", "m"), illustration="zz1-tikz"),
+                       TextNote(40, 60, "Inside", illustration="zz1-tikz"),
+                       Ellipse(130, 40, 10, 5, Style(color="black")),
+                       Arrow(130, 50, 60, 50, Style(color="black"), pin2=Spot("tds1", "b", "b"))))
+    (drawings, words), = render(with_drawing(SLIDE, drawing))
+    red = sorted(tuple(round(v * MM, 1) for v in d["rect"]) for d in drawings if d.get("color") and near(d["color"], RED))
+    assert (20.0, 30.0, 60.0, 50.0) in red and any(r[0] == 60.0 and r[2] >= 99.0 for r in red)
+    black = [tuple(round(v * MM, 1) for v in d["rect"]) for d in drawings
+             if d.get("color") == (0.0, 0.0, 0.0) and d["rect"][1] * MM > 20]
+    assert (120.0, 35.0, 140.0, 45.0) in black                        # the slide's own shapes beside it
+    assert any(abs(r[0] - 60.0) < 0.2 and abs(r[1] - 50.0) < 0.6 for r in black)    # pinned to the picture's box
+    assert any(w[4] == "Inside" for w in words)
+    png = tikz_render.ensure_rendered(render.ctx, "tikz:zz1-tikz")
+    from PIL import Image
+    with Image.open(png) as image:
+        width, height = image.size
+    assert width > height > 50                                     # the box, the line and the text, nothing else

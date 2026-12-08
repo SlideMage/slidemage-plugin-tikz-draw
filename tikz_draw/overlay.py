@@ -32,7 +32,7 @@ from PySide6.QtGui import (QColor, QGuiApplication, QIcon, QKeySequence, QPainte
 from PySide6.QtWidgets import (QColorDialog, QDialog, QFrame, QGridLayout, QHBoxLayout, QInputDialog, QLabel, QMenu, QToolButton,
                                QVBoxLayout, QWidget, QWidgetAction)
 
-from . import geometry as g, pins, spots
+from . import geometry as g, illustrations, pins, spots
 from .model import (DASHES, DASH_LABELS, LABEL_SIDE_LABELS, LINE_SPREADS, TEXT_SIZES, dash_pattern, DEFAULT_COLOR, DEFAULT_THICKNESS, NEW_THICKNESS, FILLED, MENU_THICKNESSES, ROUNDED, TIP_LABELS, TIPS, Arrow,
                     BlockArrow, Drawing, Ellipse, Pin, Rect, Spot, Style, TextNote, is_shape, line_width, reveal_for, turn_angle, width_pt)
 from .text_dialog import TextDialog
@@ -69,6 +69,9 @@ ROUNDINGS = (1.0, 2.0, 3.0, 5.0)    # the corner menu's radii, in mm
 NO_TIPS = ("none", "none")      # a new line's tips (start, end)
 PASTE_OFFSET_MM = 5.0           # a shape pasted where its copy already lies moves this far right and down
 TIP_ICON_PX = 40                # the tip menu's icons, square, so a tip's shape shows
+PICTURE_TIP = ("Make one picture with a description: the selected shapes become a picture the Images page lists, "
+               "to describe it for screen readers and the transcript")
+PICTURE_MARGIN_PX = 6           # the described picture's frame, around its shapes
 TURN_STEP = 15.0                # degrees: the turning handle's steps with Shift
 TOOL_ICON_PX = 18               # a drawn tool icon, the size of the icon font's glyphs
 HIT_PX = 6          # how near the pointer must be to an outline or a handle, in pixels
@@ -359,6 +362,7 @@ class DrawOverlay(QWidget):
         self.rendered: Drawing | None = None
         self.error = ""
         self.tool = "select"
+        self._picked_picture = False            # the press selected a described picture (a click keeps it)
         self._selected: int | None = None       # the shape with handles; `selected` (setting it drops `also`)
         self.also: set[int] = set()             # the other selected shapes (Shift-click, a frame dragged around them)
         self.band: QRectF | None = None         # the frame being dragged, in px
@@ -421,6 +425,8 @@ class DrawOverlay(QWidget):
         self.tip_button.clicked.connect(self._tip_menu)
         self.pin_button = self.host.IconButton("push_pin", PIN_TIP)
         self.pin_button.clicked.connect(self.toggle_pinning)
+        self.picture_button = self.host.IconButton("image", PICTURE_TIP)
+        self.picture_button.clicked.connect(self.toggle_picture)
         self.layer_button = self.host.IconButton("flip_to_front", "Drawing order (PgUp, PgDn)")
         self.layer_button.clicked.connect(self._layer_menu)
         self.delete_button = self.host.IconButton("delete", "Delete (Del)")
@@ -430,7 +436,7 @@ class DrawOverlay(QWidget):
         self.close_button = done
         for widget in (self.color_button, self.width_button, self.dash_button, self.fill_button, self.round_button,
                        self.text_button, self.tip_button,
-                       self.pin_button, self.layer_button, self.delete_button, done):
+                       self.pin_button, self.picture_button, self.layer_button, self.delete_button, done):
             row.addWidget(widget)
         outer.addLayout(row)
         # The selected shape's reveal steps: one button per step of the slide, pressed where the shape shows.
@@ -473,6 +479,14 @@ class DrawOverlay(QWidget):
         self.round_button.setVisible(kind is None or kind in ROUNDED)
         self.text_button.setVisible(isinstance(selected, TEXTED))       # text belongs to a shape that is there
         self.delete_button.setEnabled(editable and selected is not None)
+        self.picture_button.setVisible(selected is not None)
+        self.picture_button.setEnabled(editable)
+        picture = self.selected_picture()
+        if hasattr(self.picture_button, "set_active"):
+            self.picture_button.set_active(picture is not None)
+        self.picture_button.setToolTip(PICTURE_TIP if picture is None else
+                                       f"In the picture tikz:{picture} (described on the Images page); click to take "
+                                       f"the selected shapes out of it")
         self.layer_button.setEnabled(editable and selected is not None and len(self.drawing.shapes) > 1)
         self._sync_steps(selected if editable else None)
         message = self.error or (self.page.reason if self.page is not None and not self.page.editable else "")
@@ -1495,6 +1509,42 @@ class DrawOverlay(QWidget):
             action.setToolTip(tip + "; or drag the round handle above the shape (Shift: in steps of 15°)")
         return menu
 
+    def selected_picture(self) -> str | None:
+        """The described picture every selected shape is in, None when they are not all in one."""
+        names = {getattr(self.drawing.items[i], "illustration", None) for i in self.selection()}
+        return names.pop() if len(names) == 1 and None not in names else None
+
+    def make_picture(self) -> None:
+        """Combine the selected shapes into one described picture (with those of a picture one of them is in)."""
+        indices = self.selection()
+        if not indices or not self.editable():
+            return
+        name = illustrations.target(self.drawing, indices) or illustrations.new_id(
+            illustrations.slide_id(self.page.slide.stem), self.host.slide_text(self.page.slide), self.drawing)
+        if self.commit(lambda drawing: illustrations.combined(drawing, indices, name)):
+            members = illustrations.members(self.drawing, name)
+            self._selected = members[-1] if members else None
+            self.also = set(members) - {self._selected}
+            self._sync_palette()
+            self.update()
+            self.host.show_message(f"The shapes are one picture now, tikz:{name}. Describe it on the Images page "
+                                   f"(the AI can draft the description from it).")
+
+    def leave_picture(self) -> None:
+        """Take the selected shapes out of their described picture."""
+        indices = self.selection()
+        if indices and self.editable():
+            self.commit(lambda drawing: illustrations.taken_out(drawing, indices))
+            self.selected = None
+            self._sync_palette()
+
+    def toggle_picture(self) -> None:
+        """The picture button: combine the selected shapes, or take them out of the picture they are in."""
+        if self.selected_picture() is not None:
+            self.leave_picture()
+        else:
+            self.make_picture()
+
     def straighten(self) -> None:
         """Make the selected bent line straight."""
         self._restyle(lambda shape: replace(shape, bend=0.0, looseness=1.0) if isinstance(shape, Arrow) else shape)
@@ -1515,6 +1565,12 @@ class DrawOverlay(QWidget):
             menu.addSeparator()
             for action in self.layer_menu().actions():
                 menu.addAction(action)
+        if selected:
+            menu.addSeparator()
+            menu.addAction("Make one picture with a description", self.make_picture).setToolTip(PICTURE_TIP)
+            if any(getattr(self.drawing.items[i], "illustration", None) for i in self.selection()):
+                menu.addAction("Take out of the picture", self.leave_picture).setToolTip(
+                    "The selected shapes are no longer part of their described picture")
         if selected and len(self.selection()) > 1:
             sub = self.align_menu()
             sub.setTitle("Align and distribute")
@@ -1699,6 +1755,13 @@ class DrawOverlay(QWidget):
                     self._selected, self.also = index, set(chosen) - {index}
                     shown = {i: self.resolved(self.drawing.items[i]) for i in chosen}
                     self.drag = ("group", (x, y), {i: s for i, s in shown.items() if s is not None})
+                elif (members := illustrations.members(self.drawing, getattr(self.drawing.items[index],
+                                                                              "illustration", None))) \
+                        and len(members) > 1 and chosen != [index]:      # its picture, as one (a click again: it alone)
+                    self._selected, self.also = index, set(members) - {index}
+                    shown = {i: self.resolved(self.drawing.items[i]) for i in members}
+                    self.drag = ("group", (x, y), {i: s for i, s in shown.items() if s is not None})
+                    self._picked_picture = True
                 else:
                     self.selected = index
                     self.drag = ("move", index, (x, y), dict(visible)[index])
@@ -1899,8 +1962,9 @@ class DrawOverlay(QWidget):
     def _release_group(self, event) -> None:
         point = self._mm(event)
         if point is None or self._is_click(*point):
-            if self.drag[0] == "group":         # a click on one of several selects only that one
+            if self.drag[0] == "group" and not self._picked_picture:    # a click on one of several: only that one
                 self.selected = self._selected
+            self._picked_picture = False
             self.group_preview = {}
             self._sync_palette()
             self.update()
@@ -2070,6 +2134,8 @@ class DrawOverlay(QWidget):
                 self._paint_group_handles(painter, page, g.framed(shown))
         elif shape is not None and self.tool == "select":
             self._paint_handles(painter, page, shape)
+        if self.tool == "select":
+            self._paint_pictures(painter, page)
         if self.guides:
             painter.setPen(QPen(QColor(GUIDE_COLOR), 1, Qt.PenStyle.DashLine))
             width, height = page.size_mm
@@ -2084,6 +2150,31 @@ class DrawOverlay(QWidget):
             painter.setBrush(color)
             painter.drawRect(self.band)
         painter.end()
+
+    def _paint_pictures(self, painter: QPainter, page: g.PageMap) -> None:
+        """A dotted frame, with its name, around each described picture a selected shape is in."""
+        theme = self.host.theme()
+        chosen = self.selection()
+        for name in illustrations.ids(self.drawing):
+            members = illustrations.members(self.drawing, name)
+            if not set(members) & set(chosen):
+                continue
+            shown = [self.group_preview.get(i) or self.resolved(self.drawing.items[i]) for i in members]
+            shown = [s for s in shown if s is not None and is_shape(s)]
+            if not shown:
+                continue
+            left, top, right, bottom = g.framed(shown)
+            x1, y1 = page.to_px(left, top)
+            x2, y2 = page.to_px(right, bottom)
+            box = QRectF(x1, y1, x2 - x1, y2 - y1).adjusted(-PICTURE_MARGIN_PX, -PICTURE_MARGIN_PX,
+                                                            PICTURE_MARGIN_PX, PICTURE_MARGIN_PX)
+            painter.setPen(QPen(QColor(theme.selection), 1, Qt.PenStyle.DotLine))
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawRect(box)
+            font = painter.font()
+            font.setPixelSize(max(9, theme.font_small))
+            painter.setFont(font)
+            painter.drawText(QPointF(box.left(), box.top() - 3), f"Picture tikz:{name}")
 
     def _turning(self, painter: QPainter, page: g.PageMap, shape) -> bool:
         """For a turned shape: save the painter and turn it about the shape's center (the caller paints the shape
