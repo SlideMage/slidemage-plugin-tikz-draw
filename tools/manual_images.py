@@ -32,7 +32,7 @@ from tikz_draw.source_block import with_drawing  # noqa: E402
 
 MEDIA = ROOT / "manual" / "media"
 PROJECT_PATH = "media/extensions/plugin-tikz-draw/"
-SOURCE = "Own illustration (TikZ drawing plugin, tools/manual_images.py)."
+SOURCE = "Own illustration (TikZ drawing plugin)."
 DRAFTED = "claude-opus-5.5 (manual build)"
 PAGE_WIDTH_PX = 2000                # the typeset page's width: 12.5 px per mm
 PX_PER_MM = PAGE_WIDTH_PX / 160

@@ -48,7 +48,8 @@ SNIPPET_RE = re.compile(r"^([0-9a-z]{3})-[0-9]+\.tex$")
 MEDIA_SUFFIXES = {".pdf", ".png", ".jpg", ".jpeg", ".svg"}
 GENERATED_RE = re.compile(r"^(frames-[a-z0-9_]+\.pdf|colors-[a-z0-9_]+\.tex|sample\.pdf|failed\.tex)$")
 CURRENT = "-current.tex"
-SLIDE_HEAD = "%% Included in decks: slidemage-manual\n%%\n\\setSlideVersion{1-0-0}\n"
+CHANGED_VERSION_RE = re.compile(r"\\setSlideVersion\{\d+-\d+-\d+\+\}")
+SLIDE_HEAD ="%% Included in decks: slidemage-manual\n%%\n\\setSlideVersion{1-0-0}\n"
 SLIDE_BODY = r"""\begin{{standardframe}}{{{name}}}
 	\small
 	% Replace the bracketed text. Keep to one slide per topic; add slides with the next ids of the block.
@@ -129,6 +130,11 @@ def check_manual(meta):
             if len(parts) != 2 or not path.name.endswith(CURRENT) or path.name.split("-", 1)[0] not in ids:
                 problems.append(f"{rel}: a manual slide is {MANUAL}/slides/<id>-<LANG>-<Title>{CURRENT} with a "
                                 "listed id")
+            elif CHANGED_VERSION_RE.search(path.read_text(encoding="utf-8")):
+                # The manual is read-only: a "+" ("changed since this version") shows the slide as edited in the
+                # user's project, with an Update version offer no one can act on.
+                problems.append(f"{rel}: its \\setSlideVersion line ends in \"+\"; a manual slide ships as a version "
+                                "(\\setSlideVersion{1-0-0}, no \"+\")")
             present.add(path.name)
         elif parts[0] == "snippets":
             match = SNIPPET_RE.match(path.name)
