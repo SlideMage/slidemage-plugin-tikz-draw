@@ -407,9 +407,34 @@ class Spot:
 
 
 @dataclass(frozen=True)
+class Kink:
+    """A point where a line bends (a polyline's interior point), at (x, y) mm. `x_end` 1 or 2 ties x to the x of the
+    line's start or end (that end must be pinned), `y_end` likewise for y: written with TikZ's let path
+    ("let \\p1 = (tdw1.south) in (\\p1) -- (\\x1,60) -- (80,60)"), so a right angle survives the pinned end moving
+    with its word. A tied coordinate is only where the editor last showed it (not compared, not written)."""
+
+    x: float
+    y: float
+    x_end: int | None = None
+    y_end: int | None = None
+
+    def __post_init__(self) -> None:
+        if self.x_end not in (None, 1, 2) or self.y_end not in (None, 1, 2):
+            raise ValueError(f"a kink follows the start (1) or the end (2): {self!r}")
+
+    def key(self) -> tuple:
+        return (None if self.x_end else self.x, self.x_end, None if self.y_end else self.y, self.y_end)
+
+    @property
+    def tied(self) -> bool:
+        return bool(self.x_end or self.y_end)
+
+
+@dataclass(frozen=True)
 class Arrow:
-    """A line from (x1, y1) to (x2, y2). An end with a pin (`pin1` at the start, `pin2` at the end) is written as the
-    node, and its coordinates are only where the editor last showed it (not compared, not written)."""
+    """A line from (x1, y1) to (x2, y2), through its `kinks` if it has any (a polyline, written "(x1,y1) -- (kx,ky) --
+    (x2,y2)"; a line is bent or kinked, never both). An end with a pin (`pin1` at the start, `pin2` at the end) is
+    written as the node, and its coordinates are only where the editor last showed it (not compared, not written)."""
 
     x1: float = field(compare=False)
     y1: float = field(compare=False)
@@ -432,6 +457,8 @@ class Arrow:
     text_spread: float | None = None  # line spacing (\linespread{1.5}), None: the font's own
     label: str = "above"          # where the label sits: one of LABEL_SIDES
     illustration: str | None = None  # the described picture it belongs to (tikzillustration's id), None: none
+    kinks: tuple[Kink, ...] = ()  # the points between its ends where it bends, in order from the start
+    label_segment: int = 0        # the segment (0: the first) a kinked line's label sits on, halfway along it
 
     def __post_init__(self) -> None:
         for tip in (self.start, self.end):
@@ -443,6 +470,20 @@ class Arrow:
             raise ValueError(f"a bend is between -180 and 180 degrees: {self.bend!r}")
         if self.looseness <= 0:
             raise ValueError(f"a looseness must be positive: {self.looseness!r}")
+        if self.kinks and self.bend:
+            raise ValueError("a line is bent or kinked, not both")
+        # A kink follows only an end that is pinned, and sits where that end is.
+        kinks = tuple(self._followed(k) for k in self.kinks)
+        object.__setattr__(self, "kinks", kinks)
+        object.__setattr__(self, "label_segment", max(0, min(self.label_segment, len(kinks))))
+
+    def _followed(self, kink: Kink) -> Kink:
+        ends = {1: (self.pin1, self.x1, self.y1), 2: (self.pin2, self.x2, self.y2)}
+        x_end = kink.x_end if kink.x_end and ends[kink.x_end][0] is not None else None
+        y_end = kink.y_end if kink.y_end and ends[kink.y_end][0] is not None else None
+        x = ends[x_end][1] if x_end else kink.x
+        y = ends[y_end][2] if y_end else kink.y
+        return kink if (x, y, x_end, y_end) == (kink.x, kink.y, kink.x_end, kink.y_end) else Kink(x, y, x_end, y_end)
 
     def __eq__(self, other) -> bool:
         """Equal when written alike: a pinned end's coordinates do not count, a free end's do."""
@@ -457,9 +498,9 @@ class Arrow:
 
     def _key(self) -> tuple:
         bend = (self.bend, self.looseness) if self.bend else (0.0, 1.0)
-        label = (self.label,) if self.text else ()
+        label = (self.label, self.label_segment) if self.text else ()
         return (self.style, self.reveal, self.start, self.end, self.pin1, self.pin2, self.name, bend, self.illustration,
-                *text_key(self), *label)
+                tuple(k.key() for k in self.kinks), *text_key(self), *label)
 
     def __hash__(self) -> int:
         return hash(self._key())
@@ -473,7 +514,7 @@ class Arrow:
         """The control points (mm) of the cubic curve TikZ draws for a bent line (`to[bend left=30]`), None for a
         straight one. TikZ leaves the start `bend` degrees left of the line's direction and comes into the end as
         much from the same side, its control points looseness * 0.3915 of the line's length from the ends."""
-        if not self.bend:
+        if not self.bend or self.kinks:
             return None
         dx, dy = self.x2 - self.x1, self.y2 - self.y1
         length = math.hypot(dx, dy)
@@ -486,20 +527,40 @@ class Arrow:
         return ((self.x1 + k * (c * ux + s * nx), self.y1 + k * (c * uy + s * ny)),
                 (self.x2 + k * (-c * ux + s * nx), self.y2 + k * (-c * uy + s * ny)))
 
+    @property
+    def points(self) -> list[tuple[float, float]]:
+        """The line's corner points (mm): its start, its kinks, its end."""
+        return [(self.x1, self.y1), *((k.x, k.y) for k in self.kinks), (self.x2, self.y2)]
+
+    def longest_segment(self) -> int:
+        """The index of the longest segment (the first of equals), 0 for a line without kinks."""
+        points = self.points
+        lengths = [math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(points, points[1:])]
+        return lengths.index(max(lengths))
+
+    @property
+    def label_ends(self) -> tuple[tuple[float, float], tuple[float, float]]:
+        """The two points (mm) the label's segment runs between: the label is sloped to it and halfway along it."""
+        points = self.points
+        return points[self.label_segment], points[self.label_segment + 1]
+
     def curve(self, segments: int = 48) -> list[tuple[float, float]]:
-        """Points (mm) along the line as TikZ draws it: its two ends when straight, else `segments` + 1 points."""
+        """Points (mm) along the line as TikZ draws it: its corner points when straight or kinked, else `segments` + 1
+        points."""
         controls = self.controls
         if controls is None:
-            return [(self.x1, self.y1), (self.x2, self.y2)]
+            return self.points
         return [cubic_point((self.x1, self.y1), *controls, (self.x2, self.y2), k / segments)
                 for k in range(segments + 1)]
 
     @property
     def middle(self) -> tuple[float, float]:
-        """The point halfway along the line (mm): on a bent line, the top of its bulge."""
+        """The point halfway along the line (mm): on a bent line, the top of its bulge; on a kinked one, halfway along
+        the segment its label sits on."""
         controls = self.controls
         if controls is None:
-            return (self.x1 + self.x2) / 2, (self.y1 + self.y2) / 2
+            (ax, ay), (bx, by) = self.label_ends
+            return (ax + bx) / 2, (ay + by) / 2
         return cubic_point((self.x1, self.y1), *controls, (self.x2, self.y2), 0.5)
 
     @property

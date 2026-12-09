@@ -290,11 +290,14 @@ def _tip_path(tip_commands, at: QPointF, ux: float, uy: float, scale: float) -> 
 
 def paint_arrow(painter: QPainter, start: QPointF, end: QPointF, scale: float, width_pt: float, start_tip: str,
                 end_tip: str, color: QColor, dash: list[float] | None = None,
-                controls: tuple[QPointF, QPointF] | None = None) -> None:
+                controls: tuple[QPointF, QPointF] | None = None, via: tuple[QPointF, ...] = ()) -> None:
     """A line as TikZ draws it: `width_pt` points wide (at least 1 px), flat ends, stopping under its tips, and the
     tips (start_tip at `start`, end_tip at `end`) at their TikZ size. `scale`: pixels per point. `controls`: a bent
     line's two control points (px), its tips along the curve's ends. Line and tips are one outline, filled once, so
-    a see-through color is even where they meet."""
+    a see-through color is even where they meet. `via`: a kinked line's kinks (px), the line running through them,
+    its tips along its first and last segments."""
+    if via:
+        return _paint_polyline(painter, [start, *via, end], scale, width_pt, start_tip, end_tip, color, dash)
     dx, dy = end.x() - start.x(), end.y() - start.y()
     length = math.hypot(dx, dy)
     shapes = (tip_shape(start_tip, width_pt), tip_shape(end_tip, width_pt))
@@ -342,6 +345,55 @@ def paint_arrow(painter: QPainter, start: QPointF, end: QPointF, scale: float, w
                 stroker.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
                 path = stroker.createStroke(path)
             outline = outline.united(path)
+    outline.setFillRule(Qt.FillRule.WindingFill)
+    painter.fillPath(outline, color)
+
+
+def _direction(frm: QPointF, to: QPointF, default: tuple[float, float]) -> tuple[float, float]:
+    """The unit vector from `frm` to `to`; `default` for the same point."""
+    dx, dy = to.x() - frm.x(), to.y() - frm.y()
+    norm = math.hypot(dx, dy)
+    return (dx / norm, dy / norm) if norm else default
+
+
+def _paint_polyline(painter: QPainter, points: list[QPointF], scale: float, width_pt: float, start_tip: str,
+                    end_tip: str, color: QColor, dash: list[float] | None) -> None:
+    """paint_arrow for a line through its kinks: mitered corners as TikZ draws them, the tips along the first and last
+    segment (the nearest segment that has a length, when the first or last has none)."""
+    shapes = (tip_shape(start_tip, width_pt), tip_shape(end_tip, width_pt))
+    cut_start, cut_end = (-shape.line_end * scale if shape is not None else 0.0 for shape in shapes)
+    start, end = points[0], points[-1]
+    ahead = next((p for p in points[1:] if p != start), None)
+    behind = next((p for p in reversed(points[:-1]) if p != end), None)
+    out = _direction(ahead, start, (-1.0, 0.0)) if ahead is not None else (-1.0, 0.0)      # away from the line
+    inward = _direction(behind, end, (1.0, 0.0)) if behind is not None else (1.0, 0.0)
+    lengths = [math.hypot(b.x() - a.x(), b.y() - a.y()) for a, b in zip(points, points[1:])]
+    outline = QPainterPath()
+    if sum(lengths) > cut_start + cut_end and ahead is not None:
+        first = QPointF(start.x() - out[0] * cut_start, start.y() - out[1] * cut_start)
+        last = QPointF(end.x() - inward[0] * cut_end, end.y() - inward[1] * cut_end)
+        line = QPainterPath(first)
+        for point in points[1:-1]:
+            line.lineTo(point)
+        line.lineTo(last)
+        stroker = QPainterPathStroker()
+        stroker.setWidth(max(1.0, width_pt * scale))
+        stroker.setCapStyle(Qt.PenCapStyle.FlatCap)
+        stroker.setJoinStyle(Qt.PenJoinStyle.MiterJoin)
+        if dash is not None:
+            stroker.setDashPattern(dash)
+        outline = stroker.createStroke(line)
+    for shape, at, (vx, vy) in ((shapes[0], start, out), (shapes[1], end, inward)):
+        if shape is None:
+            continue
+        path = _tip_path(shape.path, at, vx, vy, scale)
+        if not shape.filled:
+            stroker = QPainterPathStroker()
+            stroker.setWidth(max(1.0, shape.stroke * scale))
+            stroker.setCapStyle(Qt.PenCapStyle.RoundCap)
+            stroker.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+            path = stroker.createStroke(path)
+        outline = outline.united(path)
     outline.setFillRule(Qt.FillRule.WindingFill)
     painter.fillPath(outline, color)
 
@@ -2243,8 +2295,9 @@ class DrawOverlay(QWidget):
             start, end = QPointF(*page.to_px(shape.x1, shape.y1)), QPointF(*page.to_px(shape.x2, shape.y2))
             controls = shape.controls
             controls = tuple(QPointF(*page.to_px(*c)) for c in controls) if controls is not None else None
+            via = tuple(QPointF(*page.to_px(k.x, k.y)) for k in shape.kinks)
             paint_arrow(painter, start, end, page.rect[2] / page.size_pt[0], line_pt, shape.start, shape.end, color,
-                        pattern, controls)
+                        pattern, controls, via)
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(color)
             for pin, at in ((shape.pin1, start), (shape.pin2, end)):
@@ -2316,8 +2369,9 @@ class DrawOverlay(QWidget):
         w = max(metrics.horizontalAdvance(line) for line in lines)
         h = pitch * (len(lines) - 1) + metrics.height()
         mx, my = page.to_px(*shape.middle)
-        x1, y1 = page.to_px(shape.x1, shape.y1)
-        x2, y2 = page.to_px(shape.x2, shape.y2)
+        (ax, ay), (bx, by) = shape.label_ends
+        x1, y1 = page.to_px(ax, ay)
+        x2, y2 = page.to_px(bx, by)
         dx, dy = x2 - x1, y2 - y1
         if dx < 0:                                  # turned the other way round, so it reads left to right
             dx, dy = -dx, -dy

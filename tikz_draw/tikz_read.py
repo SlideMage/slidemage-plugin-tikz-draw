@@ -13,7 +13,7 @@ import re
 from dataclasses import dataclass, replace
 
 from .model import (ANCHORS, DASHES, TEXT_SIZE_NAMES, LINE_WIDTH_RE, THICKNESSES, TIPS, line_width, Arrow, BlockArrow, Drawing, Ellipse, Item,
-                    Pin, Rect, Reveal, Spot, Style, TextNote, Unknown, block_arrow_from, outline_from)
+                    Kink, Pin, Rect, Reveal, Spot, Style, TextNote, Unknown, block_arrow_from, outline_from)
 from .tikz_write import block_corners, draw_command, label_node, note_command
 
 TO_MM = {"": 1.0, "mm": 1.0, "cm": 10.0, "in": 25.4, "bp": 25.4 / 72, "pt": 25.4 / 72.27}
@@ -430,7 +430,104 @@ def _labeled(opts: list[str], path: str, reveal: Reveal | None, line: str) -> It
     return arrow
 
 
+# A polyline: "(a) -- (50,30) -- node[...] {Text} (b)"; with a kink tied to a pinned end, a let path
+# ("let \\p1 = (tdw1.south), \\p2 = (b) in (\\p1) -- (\\x1,60) -- (\\p2)", tikz_write.arrow_path).
+LET_LINE_RE = re.compile(rf"let\s*\\p1\s*=\s*({NESTED})\s*,\s*\\p2\s*=\s*({NESTED})\s+in\s+(.*)\Z", re.S)
+KINK_RE = re.compile(rf"\(\s*(?:\\x([12])|{LENGTH})\s*,\s*(?:\\y([12])|{LENGTH})\s*\)\Z")
+LABEL_START_RE = re.compile(r"node\s*\[([^\[\]]*)\]\s*\{")
+
+
+def _chain(body: str) -> list[str]:
+    """The pieces of a path between its "--" connectors outside any bracket or brace, stripped."""
+    pieces, depth, current, k = [], 0, [], 0
+    while k < len(body):
+        char = body[k]
+        depth += char in "([{"
+        depth -= char in ")]}"
+        if depth == 0 and body.startswith("--", k):
+            pieces.append("".join(current).strip())
+            current, k = [], k + 2
+            continue
+        current.append(char)
+        k += 1
+    pieces.append("".join(current).strip())
+    return pieces
+
+
+def _label_piece(piece: str) -> tuple[str, str, str] | None:
+    """(node options, text, the point after it) of a piece that starts with a label node, else None."""
+    match = LABEL_START_RE.match(piece)
+    if match is None:
+        return None
+    depth = 1
+    for k in range(match.end(), len(piece)):
+        depth += {"{": 1, "}": -1}.get(piece[k], 0)
+        if depth == 0:
+            text = piece[match.end():k]
+            return (match.group(1), text, piece[k + 1:].strip()) if text.strip() else None
+    return None
+
+
+def _kink(text: str, ends: tuple) -> Kink | None:
+    """A kink's coordinate: a point, or (in a let path) with \\x1, \\x2, \\y1 or \\y2 for a coordinate tied to a pinned
+    end; None for anything else."""
+    match = KINK_RE.match(text)
+    if match is None:
+        return None
+    x_end, xv, xu, y_end, yv, yu = match.groups()
+    x_end, y_end = (int(x_end) if x_end else None), (int(y_end) if y_end else None)
+    if any(e is not None and (not ends or ends[e - 1][2] is None) for e in (x_end, y_end)):
+        return None
+    x = 0.0 if x_end else _mm(xv, xu)
+    y = 0.0 if y_end else (-_mm(yv, yu) if yu else _mm(yv, yu))
+    return Kink(x, y, x_end, y_end)
+
+
+def _polyline(opts: list[str], path: str, reveal: Reveal | None, line: str) -> Arrow | None:
+    """A line through kinks (three or more points joined by "--"); None when the path is not one, or not written
+    the editor's way (the line is then kept as written)."""
+    let = LET_LINE_RE.match(path)
+    pieces = _chain(let.group(3) if let else path)
+    if len(pieces) < 3:
+        return None
+    label, points = None, []
+    for k, piece in enumerate(pieces):
+        if k and piece.startswith("node"):
+            found = _label_piece(piece)
+            if found is None or label is not None:
+                return None
+            label, piece = (k - 1, found[0], found[1]), found[2]
+        points.append(piece)
+    if let:
+        if _squeezed(points[0]) != "(\\p1)" or _squeezed(points[-1]) != "(\\p2)":
+            return None
+        points[0], points[-1] = let.group(1), let.group(2)
+    first, second = _end(points[0]), _end(points[-1])
+    if first is None or second is None:
+        return None
+    kinks = [_kink(point, (first, second) if let else ()) for point in points[1:-1]]
+    if None in kinks or bool(let) != any(k.x_end or k.y_end for k in kinks):
+        return None
+    found = _style(opts, arrow=True)
+    if found is None:
+        return None
+    style, (start, end) = found
+    arrow = Arrow(first[0], first[1], second[0], second[1], style, reveal, line, start=start, end=end, pin1=first[2],
+                  pin2=second[2], kinks=tuple(kinks))
+    if label is not None:
+        options = split_options(label[1])
+        side = "on" if "fill=c_canvas" in options else "below" if "below" in options else "above"
+        tidy = _text_options(label[1])
+        tidy["text_wrap"] = False
+        arrow = replace(arrow, text=label[2], label=side, label_segment=label[0], **tidy)
+        if _squeezed(label_node(arrow)) != _squeezed(f"node[{label[1]}] {{{label[2]}}}"):
+            return None
+    return arrow
+
+
 def _unnamed_shape(opts: list[str], path: str, reveal: Reveal | None, line: str) -> Item | None:
+    if (polyline := _polyline(opts, path, reveal, line)) is not None:
+        return polyline
     if LABEL_RE.match(path):
         return _labeled(opts, path, reveal, line)
     ends = ENDS_RE.match(path)

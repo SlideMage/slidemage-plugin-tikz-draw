@@ -11,7 +11,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, replace
 
-from .model import BEND_DISTANCE, Arrow, BlockArrow, Ellipse, Rect, Shape, TextNote, turn_angle, turned
+from .model import BEND_DISTANCE, Arrow, BlockArrow, Ellipse, Kink, Rect, Shape, TextNote, turn_angle, turned
 
 MM_PER_PT = 25.4 / 72      # a PDF point (TeX's bp) is 1/72 in
 SNAP_MM = 0.5
@@ -206,12 +206,16 @@ def topmost(shapes: list[tuple[int, Shape]], x: float, y: float, tolerance: floa
 # -- handles -----------------------------------------------------------------------------------------------------
 
 def handles(shape: Shape) -> dict[str, tuple[float, float]]:
-    """The shape's handles (mm): a line's "start", "end" and "bend" (halfway along it, dragged sideways to bend it);
+    """The shape's handles (mm): a line's "start", "end" and "bend" (halfway along it, dragged sideways to bend it) or,
+    with kinks, "kink0", "kink1", ... (where it bends);
     the eight compass points of a rectangle's or an ellipse's box; none for a text note (its size is its text's)."""
     if isinstance(shape, TextNote):
         return {}
     if isinstance(shape, Arrow):
-        return {"start": (shape.x1, shape.y1), "end": (shape.x2, shape.y2), "bend": shape.middle}
+        found = {"start": (shape.x1, shape.y1), "end": (shape.x2, shape.y2)}
+        if shape.kinks:             # a kinked line is not bent: its kinks are its middle handles
+            return found | {f"kink{k}": (kink.x, kink.y) for k, kink in enumerate(shape.kinks)}
+        return found | {"bend": shape.middle}
     if isinstance(shape, BlockArrow):
         corners = shape.corners
         shaft = ((corners[0][0] + corners[1][0]) / 2, (corners[0][1] + corners[1][1]) / 2)
@@ -264,9 +268,13 @@ def drag_handle(shape: Shape, handle: str, x: float, y: float) -> Shape:
             return replace(shape, x1=x, y1=y, pin1=None)
         if handle == "end":
             return replace(shape, x2=x, y2=y, pin2=None)
-        if handle == "bend":        # the ends and their pins stay
+        if handle == "bend" and not shape.kinks:        # the ends and their pins stay
             bend, looseness = bend_for(shape, x, y)
             return replace(shape, bend=bend, looseness=looseness)
+        if handle.startswith("kink") and handle[4:].isdigit() and int(handle[4:]) < len(shape.kinks):
+            k = int(handle[4:])         # a dragged kink leaves the end it followed
+            kinks = shape.kinks[:k] + (Kink(x, y),) + shape.kinks[k + 1:]
+            return replace(shape, kinks=kinks)
         raise ValueError(f"an arrow has no handle {handle!r}")
     if isinstance(shape, BlockArrow):
         ux, uy, nx, ny = _axis(shape)
@@ -362,6 +370,8 @@ def moved(shape: Shape, dx: float, dy: float) -> Shape:
         shape = replace(shape, side_pins=(None,) * 4)
     if isinstance(shape, (Arrow, BlockArrow)):
         shape = replace(shape, pin1=None, pin2=None)
+    if isinstance(shape, Arrow) and shape.kinks:
+        shape = replace(shape, kinks=tuple(Kink(k.x + dx, k.y + dy) for k in shape.kinks))
     return replace(shape, x1=shape.x1 + dx, y1=shape.y1 + dy, x2=shape.x2 + dx, y2=shape.y2 + dy)
 
 
@@ -410,6 +420,8 @@ def scaled_into(shape: Shape, before: Box, after: Box) -> Shape:
     if isinstance(shape, (Arrow, BlockArrow)):
         (x1, y1), (x2, y2) = at(shape.x1, shape.y1), at(shape.x2, shape.y2)
         shape = replace(shape, x1=x1, y1=y1, x2=x2, y2=y2)
+        if isinstance(shape, Arrow) and shape.kinks:
+            shape = replace(shape, kinks=tuple(Kink(*at(k.x, k.y)) for k in shape.kinks))
         if isinstance(shape, BlockArrow):
             k = math.sqrt(sx * sy)
             shape = replace(shape, shaft=max(MIN_SIZE_MM, shape.shaft * k), head=max(MIN_SIZE_MM, shape.head * k),
@@ -429,6 +441,8 @@ def turned_about(shape: Shape, about: tuple[float, float], angle: float) -> Shap
     shape = moved(shape, 0, 0)
     if isinstance(shape, (Arrow, BlockArrow)):
         (x1, y1), (x2, y2) = turned((shape.x1, shape.y1), about, angle), turned((shape.x2, shape.y2), about, angle)
+        if isinstance(shape, Arrow) and shape.kinks:
+            shape = replace(shape, kinks=tuple(Kink(*turned((k.x, k.y), about, angle)) for k in shape.kinks))
         return replace(shape, x1=x1, y1=y1, x2=x2, y2=y2)
     middle = center(shape)
     x, y = turned(middle, about, angle)
@@ -448,6 +462,10 @@ def snapped(shape: Shape, step: float = SNAP_MM) -> Shape:
     if isinstance(shape, (Arrow, BlockArrow)):     # a pinned end is where its word is: not snapped
         x1, y1 = (shape.x1, shape.y1) if shape.pin1 else (snap(shape.x1, step), snap(shape.y1, step))
         x2, y2 = (shape.x2, shape.y2) if shape.pin2 else (snap(shape.x2, step), snap(shape.y2, step))
+        if isinstance(shape, Arrow) and shape.kinks:       # a kink tied to a pinned end stays where that end is
+            shape = replace(shape, kinks=tuple(
+                Kink(k.x if k.x_end else snap(k.x, step), k.y if k.y_end else snap(k.y, step), k.x_end, k.y_end)
+                for k in shape.kinks))
         return replace(shape, x1=x1, y1=y1, x2=x2, y2=y2)
     return replace(shape, x1=snap(shape.x1, step), y1=snap(shape.y1, step), x2=snap(shape.x2, step),
                    y2=snap(shape.y2, step))

@@ -26,9 +26,10 @@ def test_diamonds_and_triangles_are_written_and_read_back(shape, line):
 
 
 def test_other_closed_paths_are_kept_as_written():
-    for line in ("\\draw (0,0) -- (10,0) -- (10,10) -- (0,10) -- cycle;", "\\draw (0,0) -- (10,0) -- (5,10) -- cycle;",
-                 "\\draw (20,10) -- (30,15) -- (20,20) -- (10,15);"):
+    for line in ("\\draw (0,0) -- (10,0) -- (10,10) -- (0,10) -- cycle;", "\\draw (0,0) -- (10,0) -- (5,10) -- cycle;"):
         assert isinstance(read_line(line), Unknown), line
+    # An open chain of points is a line with kinks (tests/test_kinks.py), not an outline.
+    assert not isinstance(read_line("\\draw (20,10) -- (30,15) -- (20,20) -- (10,15);"), Rect)
     with pytest.raises(ValueError):
         Rect(0, 0, 1, 1, outline="hexagon")
     with pytest.raises(ValueError):
