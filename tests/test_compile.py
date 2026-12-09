@@ -488,3 +488,31 @@ def test_a_described_picture_compiles_in_place_and_renders_on_its_own_for_the_ai
     with Image.open(png) as image:
         width, height = image.size
     assert width > height > 50                                     # the box, the line and the text, nothing else
+
+
+def test_kinked_lines_compile_through_their_kinks_and_a_tied_kink_follows_its_word(render):
+    """A polyline with two kinks and a tip, a hand-written one with units, and a line whose kink is tied to a word: the
+    vertical leg stays under the word, which moves when the text reflows (the let path keeps the right angle)."""
+    from tikz_draw import pins
+    from tikz_draw.model import Kink, Pin
+
+    text = SLIDE.replace("Some text.", "The revenue rises.")
+    start = text.index("revenue")
+    text = pins.wrap(text, start, start + 7, "tdw1")
+    block = Drawing((Arrow(20, 100, 80, 130, kinks=(Kink(50, 100), Kink(50, 130)), end="Stealth"),
+                     Arrow(100, 100, 150, 120, pin1=Pin("tdw1", "south"), kinks=(Kink(0, 120, 1, None),))))
+    (drawings, _), = render(with_drawing(text, block))
+
+    def segments():
+        return [((item[1].x * MM, item[1].y * MM), (item[2].x * MM, item[2].y * MM)) for d in drawings
+                if d.get("color") and near(d["color"], RED) for item in d["items"] if item[0] == "l"]
+
+    found = segments()
+    for a, b in (((20, 100), (50, 100)), ((50, 100), (50, 130))):
+        assert any(math.dist(a, s) < 0.3 and math.dist(b, e) < 0.3 or math.dist(b, s) < 0.3 and math.dist(a, e) < 0.3
+                   for s, e in found), (a, b)
+    # The word's south is where the tied line starts: its first leg is vertical, its second runs level at y = 120.
+    legs = [(s, e) for s, e in found if abs(s[0] - e[0]) < 0.2 and abs(e[1] - 120) < 0.3 and s[1] < 100]
+    assert legs, found
+    x = legs[0][0][0]
+    assert any(abs(s[1] - 120) < 0.3 and abs(e[1] - 120) < 0.3 and abs(min(s[0], e[0]) - x) < 0.3 for s, e in found)

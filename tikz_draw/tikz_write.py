@@ -221,6 +221,31 @@ def font_option(item: Item) -> str | None:
     return f"font={font}" if font else None
 
 
+def kink_point(kink) -> str:
+    """A kink's coordinate: "(50,30)"; with x or y tied to a pinned end, that end's \\x1 or \\y2 ("(\\x1,60)")."""
+    x = f"\\x{kink.x_end}" if kink.x_end else fmt(kink.x)
+    y = f"\\y{kink.y_end}" if kink.y_end else fmt(kink.y)
+    return f"({x},{y})"
+
+
+def arrow_path(arrow: Arrow, a: str, b: str) -> str:
+    """A line's path: its start, its kinks and its end joined by "--" (the connector, bent, when it has no kinks), the
+    label after the connector of its segment; `a` and `b` name the points after the start and the end. A kink tied to
+    a pinned end makes it a "let" path that works the ends out first (\\p1 the start, \\p2 the end), so TikZ keeps the
+    kink in line with the end when the end moves."""
+    first = arrow.pin1.ref() if arrow.pin1 else f"({fmt(arrow.x1)},{fmt(arrow.y1)})"
+    second = arrow.pin2.ref() if arrow.pin2 else f"({fmt(arrow.x2)},{fmt(arrow.y2)})"
+    let = ""
+    if any(k.tied for k in arrow.kinks):
+        let = f"let \\p1 = {first}, \\p2 = {second} in "
+        first, second = "(\\p1)", "(\\p2)"
+    points = [first + a, *(kink_point(k) for k in arrow.kinks), second + b]
+    path = points[0]
+    for k, point in enumerate(points[1:]):
+        path += f" {connector(arrow)}{label_node(arrow) if k == arrow.label_segment else ''} {point}"
+    return let + path
+
+
 def label_node(arrow: Arrow) -> str:
     """A line's label, written between its connector and its end: " node[midway, sloped, above, align=center] {Text}"
     ("below" below the line; on the line, "fill=c_canvas" in place of "above"); "" without a label."""
@@ -274,9 +299,7 @@ def draw_command(item: Item) -> str:
         path = (f"{named}({fmt(item.cx)},{fmt(item.cy)}) ellipse [x radius={fmt(item.rx)}, y radius={fmt(item.ry)}]"
                 + text_tail(item, f"({fmt(left)},{fmt(top)})", f"({fmt(right)},{fmt(bottom)})"))
     elif isinstance(item, Arrow):
-        first = item.pin1.ref() if item.pin1 else f"({fmt(item.x1)},{fmt(item.y1)})"
-        second = item.pin2.ref() if item.pin2 else f"({fmt(item.x2)},{fmt(item.y2)})"
-        path = f"{first}{a} {connector(item)}{label_node(item)} {second}{b}"
+        path = arrow_path(item, a, b)
     elif isinstance(item, BlockArrow) and (item.pin1 or item.pin2):
         first = item.pin1.ref() if item.pin1 else f"({fmt(item.x1)},{fmt(item.y1)})"
         second = item.pin2.ref() if item.pin2 else f"({fmt(item.x2)},{fmt(item.y2)})"
