@@ -438,8 +438,8 @@ class DrawOverlay(QWidget):
                        self.text_button, self.tip_button,
                        self.pin_button, self.picture_button, self.layer_button, self.delete_button, done):
             row.addWidget(widget)
-        outer.addLayout(row)
-        # The selected shape's reveal steps: one button per step of the slide, pressed where the shape shows.
+        # The selected shape's reveal steps: one button per step of the slide, pressed where the shape shows; above
+        # the tools (user, 2026-12-09), so the tools stay put when the palette sits above the page.
         self.steps_box = QWidget()
         self.steps_row = QHBoxLayout(self.steps_box)
         self.steps_row.setContentsMargins(0, 0, 0, 0)
@@ -448,6 +448,7 @@ class DrawOverlay(QWidget):
         self._steps_key = None
         self.steps_box.hide()
         outer.addWidget(self.steps_box)
+        outer.addLayout(row)
         self.reason = QLabel()
         self.reason.setWordWrap(True)
         self.reason.setStyleSheet(f"color: {theme.text_2}; font-size: {theme.font_small}px;")
