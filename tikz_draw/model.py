@@ -459,8 +459,11 @@ class Arrow:
     illustration: str | None = None  # the described picture it belongs to (tikzillustration's id), None: none
     kinks: tuple[Kink, ...] = ()  # the points between its ends where it bends, in order from the start
     label_segment: int = 0        # the segment (0: the first) a kinked line's label sits on, halfway along it
+    gap: float | None = None      # mm left free at a pinned end (TikZ's shorten); None: not chosen yet, written as none
 
     def __post_init__(self) -> None:
+        if self.gap is not None and self.gap < 0:
+            raise ValueError(f"a gap cannot be negative: {self.gap!r}")
         for tip in (self.start, self.end):
             if tip not in TIPS:
                 raise ValueError(f"unknown arrow tip {tip!r}")
@@ -500,7 +503,42 @@ class Arrow:
         bend = (self.bend, self.looseness) if self.bend else (0.0, 1.0)
         label = (self.label, self.label_segment) if self.text else ()
         return (self.style, self.reveal, self.start, self.end, self.pin1, self.pin2, self.name, bend, self.illustration,
-                tuple(k.key() for k in self.kinks), *text_key(self), *label)
+                tuple(k.key() for k in self.kinks), self.gaps, *text_key(self), *label)
+
+    @property
+    def gaps(self) -> tuple[float, float]:
+        """The gap (mm) TikZ leaves at the start and at the end: the line's gap at a pinned end, none at a free one."""
+        gap = self.gap or 0.0
+        return (gap if self.pin1 is not None else 0.0), (gap if self.pin2 is not None else 0.0)
+
+    def drawn(self) -> tuple[list[tuple[float, float]], tuple | None]:
+        """(the corner points, the control points or None) of the line as TikZ draws it, shortened by its gaps: the
+        first and last segment (or the curve) start and end that far along it, never past its middle."""
+        start, end = self.gaps
+        controls = self.controls
+        if controls is not None:
+            p0, (p1, p2), p3 = (self.x1, self.y1), controls, (self.x2, self.y2)
+            if not (start or end):
+                return [p0, p3], controls
+            lengths = [0.0]
+            samples = [cubic_point(p0, p1, p2, p3, k / 200) for k in range(201)]
+            for a, b in zip(samples, samples[1:]):
+                lengths.append(lengths[-1] + math.hypot(b[0] - a[0], b[1] - a[1]))
+            total = lengths[-1]
+
+            def at(length: float) -> float:
+                length = max(0.0, min(total / 2, length))
+                k = next((i for i, v in enumerate(lengths) if v >= length), 200)
+                return k / 200
+            t0, t1 = at(start), 1 - at(end)
+            return _sub_cubic(p0, p1, p2, p3, t0, t1)
+        original = self.points
+        points = list(original)
+        if start:
+            points[0] = _toward(original[0], original[1:], start)
+        if end:
+            points[-1] = _toward(original[-1], original[-2::-1], end)
+        return points, None
 
     def __hash__(self) -> int:
         return hash(self._key())
@@ -570,6 +608,31 @@ class Arrow:
 
 
 BEND_DISTANCE = 0.3915      # TikZ's control point distance for out/in (bend) curves, per unit of length, looseness 1
+
+
+def _toward(point: tuple[float, float], others: list[tuple[float, float]], by: float) -> tuple[float, float]:
+    """`point` moved `by` mm towards the first of `others` it is not on, at most half way there."""
+    target = next((p for p in others if p != point), None)
+    if target is None:
+        return point
+    dx, dy = target[0] - point[0], target[1] - point[1]
+    length = math.hypot(dx, dy)
+    by = min(by, length / 2)
+    return point[0] + dx / length * by, point[1] + dy / length * by
+
+
+def _sub_cubic(p0, p1, p2, p3, t0: float, t1: float):
+    """([start, end], (control 1, control 2)) of the part of the cubic curve between t0 and t1."""
+    def split(a, b, c, d, t):         # the part from t to 1 (de Casteljau)
+        lerp = lambda p, q: (p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t)     # noqa: E731
+        ab, bc, cd = lerp(a, b), lerp(b, c), lerp(c, d)
+        abc, bcd = lerp(ab, bc), lerp(bc, cd)
+        return lerp(abc, bcd), bcd, cd, d
+    a, b, c, d = split(p0, p1, p2, p3, t0)
+    u = (t1 - t0) / (1 - t0) if t0 < 1 else 1.0
+    # The part from 0 to u of the remaining curve: split the reversed curve at 1 - u.
+    d2, c2, b2, a2 = split(d, c, b, a, 1 - u)
+    return [a2, d2], (b2, c2)
 
 
 def cubic_point(p0, p1, p2, p3, t: float) -> tuple[float, float]:

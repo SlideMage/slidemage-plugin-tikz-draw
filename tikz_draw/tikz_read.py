@@ -437,6 +437,25 @@ KINK_RE = re.compile(rf"\(\s*(?:\\x([12])|{LENGTH})\s*,\s*(?:\\y([12])|{LENGTH})
 LABEL_START_RE = re.compile(r"node\s*\[([^\[\]]*)\]\s*\{")
 
 
+SHORTEN_RE = re.compile(rf"shorten\s*([<>])=\s*{LENGTH}\s*\Z")
+
+
+def _with_gap(arrow: Arrow) -> Arrow:
+    """The line with its "shorten <=" and "shorten >=" options read as its gap (tikz_write.options): only at pinned
+    ends, the same at both; else they stay among its other options, kept as written."""
+    found, rest = {}, []
+    for opt in arrow.style.extra:
+        match = SHORTEN_RE.match(opt)
+        if match is None or match.group(3) is None or match.group(1) in found:
+            rest.append(opt)
+        else:
+            found[match.group(1)] = _mm(match.group(2), match.group(3))
+    if not found or ("<" in found and arrow.pin1 is None) or (">" in found and arrow.pin2 is None) \
+            or len(set(found.values())) > 1:
+        return arrow
+    return replace(arrow, style=replace(arrow.style, extra=tuple(rest)), gap=next(iter(found.values())))
+
+
 def _chain(body: str) -> list[str]:
     """The pieces of a path between its "--" connectors outside any bracket or brace, stripped."""
     pieces, depth, current, k = [], 0, [], 0
@@ -512,8 +531,8 @@ def _polyline(opts: list[str], path: str, reveal: Reveal | None, line: str) -> A
     if found is None:
         return None
     style, (start, end) = found
-    arrow = Arrow(first[0], first[1], second[0], second[1], style, reveal, line, start=start, end=end, pin1=first[2],
-                  pin2=second[2], kinks=tuple(kinks))
+    arrow = _with_gap(Arrow(first[0], first[1], second[0], second[1], style, reveal, line, start=start, end=end,
+                            pin1=first[2], pin2=second[2], kinks=tuple(kinks)))
     if label is not None:
         options = split_options(label[1])
         side = "on" if "fill=c_canvas" in options else "below" if "below" in options else "above"
@@ -539,8 +558,8 @@ def _unnamed_shape(opts: list[str], path: str, reveal: Reveal | None, line: str)
             if found is None:
                 return None
             style, (start, end) = found
-            return Arrow(first[0], first[1], second[0], second[1], style, reveal, line, start=start, end=end,
-                         pin1=first[2], pin2=second[2], bend=bent[0], looseness=bent[1])
+            return _with_gap(Arrow(first[0], first[1], second[0], second[1], style, reveal, line, start=start,
+                                   end=end, pin1=first[2], pin2=second[2], bend=bent[0], looseness=bent[1]))
     found = _style(opts, arrow=False)
     if found is None:
         return None
