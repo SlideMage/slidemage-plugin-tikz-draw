@@ -97,7 +97,9 @@ an example of what it draws, style and steps, pinning, and turning, arranging an
 - **Pinned to words:** drag a line's end onto a word of the slide: the word is outlined, and dropping the end
   there pins it. The plugin wraps the word in `\SMTikzword{tdw1}{...}` and writes the end as that node at the anchor
   nearest where you dropped it (`(tdw1.south)`, `(tdw1.north east)`, ...), so the line follows the word when the
-  text reflows. A pinned end has a dot. Drag it off the word, or move the whole line, and it is free again; a word
+  text reflows. A line's first end pinned to a word stops 1 mm short of it (`shorten <=1mm` or `shorten >=1mm`, its
+  tip too); right-click the line for Gap at pinned ends (none, 0.5 to 3 mm, or any), which applies to its pinned ends
+  only. A pinned end has a dot. Drag it off the word, or move the whole line, and it is free again; a word
   nothing points at any more is unwrapped. A line with no reveal steps pinned to a word that appears on a later step
   (`\deckreveal[2]{...}`, `\visible<2->{...}`, `\item<2->`) appears from that step too. Lines you write by hand to
   any `\SMTikzword` or `\SMTikzmark` node are shown as pinned. An end dropped within 3 mm of a word (just

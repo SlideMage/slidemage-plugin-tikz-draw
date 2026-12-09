@@ -516,3 +516,21 @@ def test_kinked_lines_compile_through_their_kinks_and_a_tied_kink_follows_its_wo
     assert legs, found
     x = legs[0][0][0]
     assert any(abs(s[1] - 120) < 0.3 and abs(e[1] - 120) < 0.3 and abs(min(s[0], e[0]) - x) < 0.3 for s, e in found)
+
+
+def test_a_gap_at_a_pinned_end_stops_the_line_that_far_from_its_word(render):
+    """Two lines from the same word's south, one with a 3 mm gap: TikZ's shorten starts it 3 mm lower."""
+    from tikz_draw import pins
+    from tikz_draw.model import Kink, Pin
+
+    text = SLIDE.replace("Some text.", "The revenue rises.")
+    start = text.index("revenue")
+    text = pins.wrap(text, start, start + 7, "tdw1")
+    block = Drawing(tuple(Arrow(100, 100, 150, 120, pin1=Pin("tdw1", "south"), kinks=(Kink(0, 120, 1, None),), gap=gap)
+                          for gap in (0, 3)))
+    (drawings, _), = render(with_drawing(text, block))
+    legs = [(item[1].y * MM, item[2].y * MM) for d in drawings if d.get("color") and near(d["color"], RED)
+            for item in d["items"] if item[0] == "l" and abs(item[1].x - item[2].x) * MM < 0.2]
+    tops = sorted(min(a, b) for a, b in legs)
+    assert len(tops) == 2, legs
+    assert tops[1] - tops[0] == pytest.approx(3, abs=0.2)

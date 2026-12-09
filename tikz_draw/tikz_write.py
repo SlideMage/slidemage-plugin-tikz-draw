@@ -63,6 +63,9 @@ def options(item: Item) -> list[str]:
             found.append(f"fill opacity={fmt(style.fill_opacity)}")
     if style.rounded is not None:
         found.append(f"rounded corners={fmt(style.rounded)}mm")
+    if isinstance(item, Arrow):         # the gap at a pinned end: the line stops short of its word
+        start, end = item.gaps
+        found += ([f"shorten <={fmt(start)}mm"] if start else []) + ([f"shorten >={fmt(end)}mm"] if end else [])
     return found + list(style.extra) + ([turn_option(item)] if getattr(item, "rotate", 0) else [])
 
 

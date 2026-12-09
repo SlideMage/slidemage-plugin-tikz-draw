@@ -65,7 +65,9 @@ TOOLS = (("select", "near_me", "Select (V)", Qt.Key.Key_V), ("rect", "crop_squar
 KINDS = {"rect": Rect, "ellipse": Ellipse, "diamond": Rect, "triangle": Rect, "line": Arrow, "block": BlockArrow,
          "text": TextNote}
 TRANSPARENCIES = (0, 25, 50, 75)    # the fill menu's transparencies, in per cent
-ROUNDINGS = (1.0, 2.0, 3.0, 5.0)    # the corner menu's radii, in mm
+ROUNDINGS = (1.0, 2.0, 3.0, 5.0)
+WORD_GAP_MM = 1.0                   # the gap a line gets at an end pinned to a word, until one is chosen (user, 2026-12-09)
+GAPS = (0.5, 1.0, 2.0, 3.0)         # the gap menu's, in mm    # the corner menu's radii, in mm
 NO_TIPS = ("none", "none")      # a new line's tips (start, end)
 PASTE_OFFSET_MM = 5.0           # a shape pasted where its copy already lies moves this far right and down
 TIP_ICON_PX = 40                # the tip menu's icons, square, so a tip's shape shows
@@ -1006,6 +1008,10 @@ class DrawOverlay(QWidget):
             else:
                 pinned = g.tied(replace(shape, x1=x, y1=y, pin1=pin) if handle == "start"
                                 else replace(shape, x2=x, y2=y, pin2=pin))
+                # A line's first pin to a word leaves a little room between line and word. A line pinned already
+                # keeps what it has: its gap is in its TikZ, none written means none chosen.
+                if isinstance(pinned, Arrow) and not pinned.gap and shape.pin1 is None and shape.pin2 is None:
+                    pinned = replace(pinned, gap=WORD_GAP_MM)
             pinned = replace(pinned, reveal=pins.inherited_reveal(pinned.reveal, chosen["step"]))
             return drawing.with_item(index, pinned)
 
@@ -1712,8 +1718,42 @@ class DrawOverlay(QWidget):
             sub = self.kink_round_menu()
             sub.setTitle("Kink rounding")
             menu.addMenu(sub)
+        if shape.pin1 is not None or shape.pin2 is not None:
+            sub = self.gap_menu()
+            sub.setTitle("Gap at pinned ends")
+            menu.addMenu(sub)
         if shape.bend or shape.kinks:
             menu.addAction("Straighten", self.straighten).setToolTip("Make the bent or kinked line straight again")
+
+    def set_gap(self, gap: float) -> None:
+        """Leave `gap` mm between the selected lines and what their pinned ends are pinned to (0: none)."""
+        self._restyle(lambda shape: replace(shape, gap=gap) if isinstance(shape, Arrow) else shape)
+
+    def gap_menu(self) -> QMenu:
+        """The gap at the selected line's pinned ends: none, a few sizes, Other… for any."""
+        menu = self._menu()
+        shape = self.selected_shape()
+        current = (shape.gap or 0.0) if isinstance(shape, Arrow) else 0.0
+        choices = sorted(set(GAPS) | ({current} if current else set()))
+        action = menu.addAction("None", lambda: self.set_gap(0.0))
+        action.setCheckable(True)
+        action.setChecked(not current)
+        action.setToolTip("The line touches the word or shape it is pinned to")
+        for gap in choices:
+            action = menu.addAction(f"{gap:g} mm", lambda gap=gap: self.set_gap(gap))
+            action.setCheckable(True)
+            action.setChecked(gap == current)
+            action.setToolTip(f"The line stops {gap:g} mm short of what it is pinned to (shorten in TikZ)")
+        menu.addSeparator()
+        menu.addAction("Other…", self._other_gap).setToolTip("Any gap, in mm")
+        return menu
+
+    def _other_gap(self) -> None:
+        shape = self.selected_shape()
+        current = (shape.gap or 0.0) if isinstance(shape, Arrow) else WORD_GAP_MM
+        gap, ok = QInputDialog.getDouble(self, "Gap at pinned ends", "Gap in mm:", current, 0.0, 20.0, 1)
+        if ok:
+            self.set_gap(round(gap, 1))
 
     def straighten(self) -> None:
         """Make the selected bent or kinked line straight."""
@@ -2413,12 +2453,12 @@ class DrawOverlay(QWidget):
             return
         if isinstance(shape, Arrow):
             start, end = QPointF(*page.to_px(shape.x1, shape.y1)), QPointF(*page.to_px(shape.x2, shape.y2))
-            controls = shape.controls
+            points, controls = shape.drawn()            # shortened by the gaps at pinned ends, as TikZ draws it
             controls = tuple(QPointF(*page.to_px(*c)) for c in controls) if controls is not None else None
-            via = tuple(QPointF(*page.to_px(k.x, k.y)) for k in shape.kinks)
+            points = [QPointF(*page.to_px(*p)) for p in points]
             rounding = (shape.style.rounded or 0) * page.px_per_mm if shape.kinks else 0.0
-            paint_arrow(painter, start, end, page.rect[2] / page.size_pt[0], line_pt, shape.start, shape.end, color,
-                        pattern, controls, via, rounding)
+            paint_arrow(painter, points[0], points[-1], page.rect[2] / page.size_pt[0], line_pt, shape.start,
+                        shape.end, color, pattern, controls, tuple(points[1:-1]), rounding)
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(color)
             for pin, at in ((shape.pin1, start), (shape.pin2, end)):
