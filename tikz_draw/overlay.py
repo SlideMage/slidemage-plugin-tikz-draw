@@ -509,8 +509,8 @@ class DrawOverlay(QWidget):
                        self.text_button, self.tip_button,
                        self.pin_button, self.picture_button, self.layer_button, self.delete_button, done):
             row.addWidget(widget)
-        outer.addLayout(row)
-        # The selected shape's reveal steps: one button per step of the slide, pressed where the shape shows.
+        # The selected shape's reveal steps: one button per step of the slide, pressed where the shape shows; above
+        # the tools (user, 2026-12-09), so the tools stay put when the palette sits above the page.
         self.steps_box = QWidget()
         self.steps_row = QHBoxLayout(self.steps_box)
         self.steps_row.setContentsMargins(0, 0, 0, 0)
@@ -519,6 +519,7 @@ class DrawOverlay(QWidget):
         self._steps_key = None
         self.steps_box.hide()
         outer.addWidget(self.steps_box)
+        outer.addLayout(row)
         self.reason = QLabel()
         self.reason.setWordWrap(True)
         self.reason.setStyleSheet(f"color: {theme.text_2}; font-size: {theme.font_small}px;")
@@ -565,6 +566,13 @@ class DrawOverlay(QWidget):
             message = "Waiting for the slide's preview."
         self.reason.setText(message)
         self.reason.setVisible(bool(message))
+        self._fit_palette()
+
+    def _fit_palette(self) -> None:
+        """Size the palette to its rows and place it. The step row's buttons may be new: their layout is worked out
+        first (else the palette keeps its old height until the next change and the step row overlaps the tools)."""
+        self.steps_box.layout().activate()
+        self.palette_box.layout().activate()
         self.palette_box.adjustSize()
         self._place_palette()
 
@@ -1423,6 +1431,9 @@ class DrawOverlay(QWidget):
         self.steps_row.addWidget(more)
         self.steps_row.addStretch(1)
         self.more_step_button = more
+        # Qt would show widgets added to a shown row only on its next pass, and size the palette without them.
+        for widget in (label, *self.step_buttons, more):
+            widget.show()
 
     def toggle_step(self, step: int) -> None:
         """Show or hide the selected shape on `step`; the last step it shows on cannot be hidden."""

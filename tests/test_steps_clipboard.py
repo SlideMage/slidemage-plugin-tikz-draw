@@ -100,3 +100,16 @@ def test_the_right_click_menu_selects_and_offers_the_clipboard(two_steps):
     widget.selected = None
     actions = {a.text(): a.isEnabled() for a in widget.context_menu().actions() if a.text()}
     assert actions == {"Cut": False, "Copy": False, "Paste": True, "Delete": False}
+
+
+def test_the_step_row_fits_in_the_palette_the_first_time_a_shape_is_selected(two_steps):
+    """The palette grows by the step row at once, which sits above the tools (user, 2026-12-09: on opening, the row
+    overlapped the tools until the next change)."""
+    widget, _ = two_steps
+    widget.selected = 0
+    widget._sync_palette()
+    box, steps = widget.palette_box, widget.steps_box
+    assert steps.isVisible() and steps.height() > 0
+    assert box.height() >= box.sizeHint().height()
+    tools_top = min(b.geometry().top() for b in widget.tool_buttons.values())
+    assert steps.geometry().bottom() < tools_top                 # above the tools (user, 2026-12-09)
