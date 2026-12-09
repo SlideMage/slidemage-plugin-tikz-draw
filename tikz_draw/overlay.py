@@ -494,6 +494,13 @@ class DrawOverlay(QWidget):
             message = "Waiting for the slide's preview."
         self.reason.setText(message)
         self.reason.setVisible(bool(message))
+        self._fit_palette()
+
+    def _fit_palette(self) -> None:
+        """Size the palette to its rows and place it. The step row's buttons may be new: their layout is worked out
+        first (else the palette keeps its old height until the next change and the step row overlaps the tools)."""
+        self.steps_box.layout().activate()
+        self.palette_box.layout().activate()
         self.palette_box.adjustSize()
         self._place_palette()
 
@@ -1350,6 +1357,9 @@ class DrawOverlay(QWidget):
         self.steps_row.addWidget(more)
         self.steps_row.addStretch(1)
         self.more_step_button = more
+        # Qt would show widgets added to a shown row only on its next pass, and size the palette without them.
+        for widget in (label, *self.step_buttons, more):
+            widget.show()
 
     def toggle_step(self, step: int) -> None:
         """Show or hide the selected shape on `step`; the last step it shows on cannot be hidden."""
