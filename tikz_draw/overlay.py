@@ -290,14 +290,15 @@ def _tip_path(tip_commands, at: QPointF, ux: float, uy: float, scale: float) -> 
 
 def paint_arrow(painter: QPainter, start: QPointF, end: QPointF, scale: float, width_pt: float, start_tip: str,
                 end_tip: str, color: QColor, dash: list[float] | None = None,
-                controls: tuple[QPointF, QPointF] | None = None, via: tuple[QPointF, ...] = ()) -> None:
+                controls: tuple[QPointF, QPointF] | None = None, via: tuple[QPointF, ...] = (),
+                rounding: float = 0.0) -> None:
     """A line as TikZ draws it: `width_pt` points wide (at least 1 px), flat ends, stopping under its tips, and the
     tips (start_tip at `start`, end_tip at `end`) at their TikZ size. `scale`: pixels per point. `controls`: a bent
     line's two control points (px), its tips along the curve's ends. Line and tips are one outline, filled once, so
     a see-through color is even where they meet. `via`: a kinked line's kinks (px), the line running through them,
     its tips along its first and last segments."""
     if via:
-        return _paint_polyline(painter, [start, *via, end], scale, width_pt, start_tip, end_tip, color, dash)
+        return _paint_polyline(painter, [start, *via, end], scale, width_pt, start_tip, end_tip, color, dash, rounding)
     dx, dy = end.x() - start.x(), end.y() - start.y()
     length = math.hypot(dx, dy)
     shapes = (tip_shape(start_tip, width_pt), tip_shape(end_tip, width_pt))
@@ -349,6 +350,27 @@ def paint_arrow(painter: QPainter, start: QPointF, end: QPointF, scale: float, w
     painter.fillPath(outline, color)
 
 
+def rounded_open_path(points: list[QPointF], radius: float) -> QPainterPath:
+    """An open path through `points` with each corner rounded off `radius` px back along both sides (at most half a
+    side), as TikZ's rounded corners do; sharp for no radius."""
+    path = QPainterPath(points[0])
+    for k in range(1, len(points) - 1):
+        before, corner, after = points[k - 1], points[k], points[k + 1]
+
+        def toward(target: QPointF) -> QPointF:
+            dx, dy = target.x() - corner.x(), target.y() - corner.y()
+            length = math.hypot(dx, dy)
+            r = min(radius, length / 2)
+            return QPointF(corner.x() + dx / length * r, corner.y() + dy / length * r) if length else corner
+        if radius > 0:
+            path.lineTo(toward(before))
+            path.quadTo(corner, toward(after))
+        else:
+            path.lineTo(corner)
+    path.lineTo(points[-1])
+    return path
+
+
 def _direction(frm: QPointF, to: QPointF, default: tuple[float, float]) -> tuple[float, float]:
     """The unit vector from `frm` to `to`; `default` for the same point."""
     dx, dy = to.x() - frm.x(), to.y() - frm.y()
@@ -357,7 +379,7 @@ def _direction(frm: QPointF, to: QPointF, default: tuple[float, float]) -> tuple
 
 
 def _paint_polyline(painter: QPainter, points: list[QPointF], scale: float, width_pt: float, start_tip: str,
-                    end_tip: str, color: QColor, dash: list[float] | None) -> None:
+                    end_tip: str, color: QColor, dash: list[float] | None, rounding: float = 0.0) -> None:
     """paint_arrow for a line through its kinks: mitered corners as TikZ draws them, the tips along the first and last
     segment (the nearest segment that has a length, when the first or last has none)."""
     shapes = (tip_shape(start_tip, width_pt), tip_shape(end_tip, width_pt))
@@ -372,10 +394,7 @@ def _paint_polyline(painter: QPainter, points: list[QPointF], scale: float, widt
     if sum(lengths) > cut_start + cut_end and ahead is not None:
         first = QPointF(start.x() - out[0] * cut_start, start.y() - out[1] * cut_start)
         last = QPointF(end.x() - inward[0] * cut_end, end.y() - inward[1] * cut_end)
-        line = QPainterPath(first)
-        for point in points[1:-1]:
-            line.lineTo(point)
-        line.lineTo(last)
+        line = rounded_open_path([first, *points[1:-1], last], rounding)
         stroker = QPainterPathStroker()
         stroker.setWidth(max(1.0, width_pt * scale))
         stroker.setCapStyle(Qt.PenCapStyle.FlatCap)
@@ -894,8 +913,8 @@ class DrawOverlay(QWidget):
             name = drawing.items[target].name or spots.new_name(drawing)
             drawing = drawing.with_item(target, replace(drawing.items[target], name=name))
             pin = Spot(name, cx, cy)
-            pinned = (replace(shape, x1=x, y1=y, pin1=pin) if handle == "start"
-                      else replace(shape, x2=x, y2=y, pin2=pin))
+            pinned = g.tied(replace(shape, x1=x, y1=y, pin1=pin) if handle == "start"
+                            else replace(shape, x2=x, y2=y, pin2=pin))
             made["shape"] = pinned
             return drawing.with_item(index, pinned)
 
@@ -977,8 +996,8 @@ class DrawOverlay(QWidget):
                 pinned = replace(shape, side_pins=tuple(pin if k in moved else old
                                                         for k, old in enumerate(shape.side_pins)))
             else:
-                pinned = (replace(shape, x1=x, y1=y, pin1=pin) if handle == "start"
-                          else replace(shape, x2=x, y2=y, pin2=pin))
+                pinned = g.tied(replace(shape, x1=x, y1=y, pin1=pin) if handle == "start"
+                                else replace(shape, x2=x, y2=y, pin2=pin))
             pinned = replace(pinned, reveal=pins.inherited_reveal(pinned.reveal, chosen["step"]))
             return drawing.with_item(index, pinned)
 
@@ -1262,6 +1281,8 @@ class DrawOverlay(QWidget):
                 return drawing
             item = drawing.items[index]
             if not isinstance(item, TextNote):
+                if isinstance(item, Arrow) and item.kinks and fields.get("text") and not item.text:
+                    fields["label_segment"] = item.longest_segment()    # a new label: on the longest segment
                 return drawing.with_item(index, replace(item, **fields))
             if "text" in fields and not fields["text"]:
                 return drawing.without(index)          # a text note emptied is gone
@@ -1597,9 +1618,96 @@ class DrawOverlay(QWidget):
         else:
             self.make_picture()
 
+    MAX_KINKS = 2           # kinks a line is given from the menu (a hand-written one may have more)
+    menu_point: tuple[float, float] | None = None       # where the right-click that opened the menu was (mm)
+
+    def _edit_line(self, change) -> bool:
+        """Apply `change(line as shown) -> line` to the selected line as one edit."""
+        index, shape = self.selected, self.selected_shape()
+        shown = self.resolved(shape) if isinstance(shape, Arrow) else None
+        if shown is None or not self.editable():
+            return False
+        new = change(shown)
+        if new == shape:
+            return False
+        return self.commit(lambda d: d.with_item(index, new) if index < len(d.items) and d.items[index] == shape else d,
+                           lambda d: index)
+
+    def add_kink(self, at: tuple[float, float] | None = None) -> None:
+        """Give the selected line a kink at the point of it nearest `at` (mm); without one, in the middle of its longest
+        segment."""
+        def change(line):
+            if len(line.kinks) >= self.MAX_KINKS:
+                return line
+            point = at
+            if point is None:
+                (ax, ay), (bx, by) = line.points[line.longest_segment()], line.points[line.longest_segment() + 1]
+                point = ((ax + bx) / 2, (ay + by) / 2)
+            return g.with_kink_added(line, *point)
+        self._edit_line(change)
+
+    def remove_kink(self, k: int) -> None:
+        self._edit_line(lambda line: g.with_kink_removed(line, k) if k < len(line.kinks) else line)
+
+    def set_elbow(self, how: str) -> None:
+        """Make the selected line a right-angle elbow (g.ELBOWS)."""
+        self._edit_line(lambda line: g.with_elbow(line, how))
+
+    def set_kink_rounding(self, radius: float | None) -> None:
+        """Round the kinks of the selected kinked lines by `radius` mm; None: sharp."""
+        self._restyle(lambda shape: replace(shape, style=replace(shape.style, rounded=radius))
+                      if isinstance(shape, Arrow) and shape.kinks else shape)
+
+    def kink_round_menu(self) -> QMenu:
+        menu = self._menu()
+        shape = self.selected_shape()
+        current = shape.style.rounded if isinstance(shape, Arrow) else None
+        choices = list(ROUNDINGS) + ([current] if current is not None and current not in ROUNDINGS else [])
+        action = menu.addAction("Sharp kinks", lambda: self.set_kink_rounding(None))
+        action.setCheckable(True)
+        action.setChecked(current is None)
+        for radius in sorted(choices):
+            action = menu.addAction(f"Rounded, {radius:g} mm", lambda radius=radius: self.set_kink_rounding(radius))
+            action.setCheckable(True)
+            action.setChecked(radius == current)
+            action.setToolTip(f"Kinks rounded with a radius of {radius:g} mm")
+        return menu
+
+    def _kink_actions(self, menu: QMenu, shape: Arrow) -> None:
+        """The right-click entries for a line's kinks: add one where the click was, remove the one it was on, right-angle
+        elbows, rounding, straighten."""
+        page = self.page_map()
+        tolerance = HIT_PX / page.px_per_mm if page is not None else 1.0
+        shown = self.resolved(shape) or shape
+        point, near = self.menu_point, None
+        if point is not None:
+            handle = g.handle_at(shown, *point, tolerance)
+            near = int(handle[4:]) if handle is not None and handle.startswith("kink") else None
+        on_line = point is not None and g.hit(shown, *point, tolerance) == "edge"
+        add = menu.addAction("Add a kink here" if on_line else "Add a kink", lambda: self.add_kink(point if on_line else None))
+        add.setEnabled(len(shape.kinks) < self.MAX_KINKS)
+        add.setToolTip("The line bends there; drag the diamond handle to move the kink (a line has up to two kinks here)")
+        if near is not None:
+            menu.addAction("Remove this kink", lambda: self.remove_kink(near))
+        sub = self._menu()
+        sub.setTitle("Right-angle elbow")
+        for how in g.ELBOWS:
+            sub.addAction(how.capitalize().replace("Two, level", "Two kinks, level").replace("Two, upright", "Two kinks, upright")
+                          .replace("One, level", "One kink, level").replace("One, upright", "One kink, upright"),
+                          lambda how=how: self.set_elbow(how)).setToolTip(
+                "Level and upright segments only; the right angles stay when you move an end (also one pinned to a word)")
+        menu.addMenu(sub)
+        if shape.kinks:
+            sub = self.kink_round_menu()
+            sub.setTitle("Kink rounding")
+            menu.addMenu(sub)
+        if shape.bend or shape.kinks:
+            menu.addAction("Straighten", self.straighten).setToolTip("Make the bent or kinked line straight again")
+
     def straighten(self) -> None:
-        """Make the selected bent line straight."""
-        self._restyle(lambda shape: replace(shape, bend=0.0, looseness=1.0) if isinstance(shape, Arrow) else shape)
+        """Make the selected bent or kinked line straight."""
+        self._restyle(lambda shape: replace(shape, bend=0.0, looseness=1.0, kinks=(), label_segment=0)
+                      if isinstance(shape, Arrow) else shape)
 
     def context_menu(self) -> QMenu:
         """Right-click on the page: cut, copy, paste, delete and the drawing order of the selected shape."""
@@ -1642,8 +1750,8 @@ class DrawOverlay(QWidget):
                 sub = build()
                 sub.setTitle(label)
                 menu.addMenu(sub)
-            if isinstance(shape, Arrow) and shape.bend:
-                menu.addAction("Straighten", self.straighten).setToolTip("Make the bent line straight again")
+            if isinstance(shape, Arrow):
+                self._kink_actions(menu, shape)
             if isinstance(shape, (Rect, Ellipse, TextNote)):
                 sub = self.rotate_menu()
                 sub.setTitle("Rotate")
@@ -1744,6 +1852,7 @@ class DrawOverlay(QWidget):
             event.ignore()
             return
         x, y = page.to_mm(event.pos().x(), event.pos().y())
+        self.menu_point = (x, y)
         visible = self.shown_shapes(self.page.step if self.page else None)
         index = g.topmost(visible, x, y, HIT_PX / page.px_per_mm)
         if index is not None:
@@ -1872,7 +1981,7 @@ class DrawOverlay(QWidget):
             if shift and isinstance(shape, (Arrow, BlockArrow)) and handle in ("start", "end"):
                 fixed = (shape.x2, shape.y2) if handle == "start" else (shape.x1, shape.y1)
                 x, y = g.constrained(fixed[0], fixed[1], x, y, Arrow)
-            moved = g.drag_handle(shape, handle, x, y)
+            moved = g.drag_handle(shape, handle, x, y, free=shift)       # Shift: a kink leaves its right angle
             turned = bool(getattr(shape, "rotate", 0))      # its corners are off the grid anyway
             return index, moved if free or turned else g.snapped(moved)
         index, (x0, y0), shape = self.drag[1:]
@@ -1941,7 +2050,7 @@ class DrawOverlay(QWidget):
             if isinstance(shape, (Arrow, BlockArrow)):
                 keep = {key: pin for key, pin in (("pin1", shape.pin1), ("pin2", shape.pin2))
                         if isinstance(pin, Spot) and pin.name in names}
-                changed[index] = replace(changed[index], **keep)
+                changed[index] = g.tied(replace(changed[index], **keep))
         return changed
 
     def _group_moved(self, event) -> dict:
@@ -1965,7 +2074,7 @@ class DrawOverlay(QWidget):
             if isinstance(shape, (Arrow, BlockArrow)):
                 keep = {key: pin for key, pin in (("pin1", shape.pin1), ("pin2", shape.pin2))
                         if isinstance(pin, Spot) and pin.name in names}
-                done = replace(done, **keep)
+                done = g.tied(replace(done, **keep))
             moved[index] = done
         return moved
 
@@ -2296,8 +2405,9 @@ class DrawOverlay(QWidget):
             controls = shape.controls
             controls = tuple(QPointF(*page.to_px(*c)) for c in controls) if controls is not None else None
             via = tuple(QPointF(*page.to_px(k.x, k.y)) for k in shape.kinks)
+            rounding = (shape.style.rounded or 0) * page.px_per_mm if shape.kinks else 0.0
             paint_arrow(painter, start, end, page.rect[2] / page.size_pt[0], line_pt, shape.start, shape.end, color,
-                        pattern, controls, via)
+                        pattern, controls, via, rounding)
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(color)
             for pin, at in ((shape.pin1, start), (shape.pin2, end)):
@@ -2513,6 +2623,9 @@ class DrawOverlay(QWidget):
             box = QRectF(x - HANDLE_PX / 2, y - HANDLE_PX / 2, HANDLE_PX, HANDLE_PX)
             if name == "bend":          # a round handle: it bends the line rather than moving a corner
                 painter.drawEllipse(box)
+            elif name.startswith("kink"):       # a diamond: where the line bends
+                r = HANDLE_PX / 2 + 1
+                painter.drawPolygon([QPointF(x, y - r), QPointF(x + r, y), QPointF(x, y + r), QPointF(x - r, y)])
             else:
                 painter.drawRect(box)
 

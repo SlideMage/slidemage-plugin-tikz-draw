@@ -135,7 +135,7 @@ def test_the_handles_of_a_kinked_line_are_its_ends_and_kinks_not_a_bend():
     arrow = Arrow(10, 20, 80, 60, kinks=(Kink(50, 20), Kink(50, 60)))
     assert g.handles(arrow) == {"start": (10, 20), "end": (80, 60), "kink0": (50, 20), "kink1": (50, 60)}
     assert "bend" in g.handles(Arrow(10, 20, 80, 60))
-    dragged = g.drag_handle(arrow, "kink1", 55, 65)
+    dragged = g.drag_handle(arrow, "kink1", 55, 65, free=True)       # (right-angled: else the middle slides)
     assert dragged.kinks == (Kink(50, 20), Kink(55, 65))
     with pytest.raises(ValueError):
         g.drag_handle(arrow, "kink2", 1, 1)

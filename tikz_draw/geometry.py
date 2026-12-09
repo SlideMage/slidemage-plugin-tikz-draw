@@ -260,21 +260,18 @@ def _with_box(shape: Shape, left: float, top: float, right: float, bottom: float
     return replace(shape, x1=left, y1=top, x2=right, y2=bottom)
 
 
-def drag_handle(shape: Shape, handle: str, x: float, y: float) -> Shape:
+def drag_handle(shape: Shape, handle: str, x: float, y: float, free: bool = False) -> Shape:
     """The shape with `handle` moved to the point (mm). A box handle moves its sides; the opposite sides stay. A box
-    handle dragged past the opposite side turns the box over (user, 2026-12-06); it is kept at least MIN_SIZE_MM."""
+    handle dragged past the opposite side turns the box over (user, 2026-12-06); it is kept at least MIN_SIZE_MM.
+    `free`: a kink of a right-angled line goes where the pointer is (else the line stays right-angled)."""
     if isinstance(shape, Arrow):         # a dragged end leaves its word (the overlay pins it again on one)
-        if handle == "start":
-            return replace(shape, x1=x, y1=y, pin1=None)
-        if handle == "end":
-            return replace(shape, x2=x, y2=y, pin2=None)
+        if handle in ("start", "end"):
+            return with_end_moved(shape, handle, x, y)
         if handle == "bend" and not shape.kinks:        # the ends and their pins stay
             bend, looseness = bend_for(shape, x, y)
             return replace(shape, bend=bend, looseness=looseness)
         if handle.startswith("kink") and handle[4:].isdigit() and int(handle[4:]) < len(shape.kinks):
-            k = int(handle[4:])         # a dragged kink leaves the end it followed
-            kinks = shape.kinks[:k] + (Kink(x, y),) + shape.kinks[k + 1:]
-            return replace(shape, kinks=kinks)
+            return tied(with_kink_moved(shape, int(handle[4:]), x, y, free))
         raise ValueError(f"an arrow has no handle {handle!r}")
     if isinstance(shape, BlockArrow):
         ux, uy, nx, ny = _axis(shape)
@@ -549,3 +546,142 @@ def distributed(boxes: dict[int, Box], axis: int) -> dict[int, tuple[float, floa
         shifts[index] = (delta, 0.0) if axis == 0 else (0.0, delta)
         at += box[axis + 2] - box[axis] + gap
     return shifts
+
+
+# -- kinks: right angles kept, kinks added, removed and tied -------------------------------------------------------
+
+RIGHT_MM = 0.01             # a segment this close to level or upright counts as a right-angle one
+
+
+def _upright(a: tuple[float, float], b: tuple[float, float]) -> bool:
+    return abs(a[0] - b[0]) < RIGHT_MM and abs(a[1] - b[1]) >= RIGHT_MM
+
+
+def _level(a: tuple[float, float], b: tuple[float, float]) -> bool:
+    return abs(a[1] - b[1]) < RIGHT_MM and abs(a[0] - b[0]) >= RIGHT_MM
+
+
+def right_angled(shape: Shape) -> bool:
+    """Whether a kinked line turns only at right angles: its segments are level and upright by turns (so its right
+    angles are worth keeping; a kink in a straight run is not a corner)."""
+    if not isinstance(shape, Arrow) or not shape.kinks:
+        return False
+    points = shape.points
+    segments = list(zip(points, points[1:]))
+    return all((_upright(a, b) and _level(c, d)) or (_level(a, b) and _upright(c, d))
+               for (a, b), (c, d) in zip(segments, segments[1:]))
+
+
+def _kept_right(old: list[tuple[float, float]], new_first: tuple[float, float]) -> list[tuple[float, float]]:
+    """The kinks of the line whose points were `old` (start, kinks, end), the start now at `new_first`, each kink
+    moved along so a segment that ran level or upright still does."""
+    found, before = [], new_first
+    for k in range(1, len(old) - 1):
+        x, y = old[k]
+        if _upright(old[k - 1], old[k]):
+            x = before[0]
+        elif _level(old[k - 1], old[k]):
+            y = before[1]
+        before = (x, y)
+        found.append(before)
+    return found
+
+
+def with_end_moved(shape: Arrow, handle: str, x: float, y: float) -> Arrow:
+    """The line with its "start" or "end" at the point (mm), unpinned there; the kinks next to it move along so the
+    segments that ran level or upright still do (user, 2026-12-09: the right angle is retained)."""
+    points = shape.points
+    if handle == "start":
+        kinks = _kept_right(points, (x, y))
+        moved = replace(shape, x1=x, y1=y, pin1=None)
+    else:
+        kinks = _kept_right(points[::-1], (x, y))[::-1]
+        moved = replace(shape, x2=x, y2=y, pin2=None)
+    return replace(moved, kinks=tuple(Kink(kx, ky) for kx, ky in kinks)) if shape.kinks else moved
+
+
+def with_kink_moved(shape: Arrow, k: int, x: float, y: float, free: bool = False) -> Arrow:
+    """The line with kink `k` dragged to the point (mm). A line that runs only level and upright with one or two kinks
+    stays so unless `free`: its one kink takes the corner nearer the point, the middle segment of two slides across.
+    Any other kink just goes to the point."""
+    kinks = list(shape.kinks)
+    points = shape.points
+    if not free and right_angled(shape) and len(kinks) <= 2:
+        if len(kinks) == 1:
+            corners = [(points[0][0], points[2][1]), (points[2][0], points[0][1])]
+            kinks[0] = Kink(*min(corners, key=lambda c: math.hypot(c[0] - x, c[1] - y)))
+        elif _upright(points[1], points[2]):
+            kinks = [Kink(x, points[1][1]), Kink(x, points[2][1])]
+        else:
+            kinks = [Kink(points[1][0], y), Kink(points[2][0], y)]
+    else:
+        kinks[k] = Kink(x, y)
+    return replace(shape, kinks=tuple(kinks))
+
+
+def tied(shape: Shape) -> Shape:
+    """The line with its kinks tied to the pinned ends they stand level or upright with (the kink next to a pinned end:
+    its x to the end's when the segment is upright, its y when level), so TikZ keeps the right angle when the end's
+    word moves. A line without pins or kinks is as it was."""
+    if not isinstance(shape, Arrow) or not shape.kinks or (shape.pin1 is None and shape.pin2 is None):
+        return shape
+    kinks, last = list(shape.kinks), len(shape.kinks) - 1
+    for end, pin, j, point in ((1, shape.pin1, 0, (shape.x1, shape.y1)), (2, shape.pin2, last, (shape.x2, shape.y2))):
+        if pin is None:
+            continue
+        kink = kinks[j]
+        if abs(kink.x - point[0]) < RIGHT_MM and not kink.x_end and abs(kink.y - point[1]) >= RIGHT_MM:
+            kinks[j] = replace(kink, x_end=end)
+        elif abs(kink.y - point[1]) < RIGHT_MM and not kink.y_end and abs(kink.x - point[0]) >= RIGHT_MM:
+            kinks[j] = replace(kink, y_end=end)
+    return replace(shape, kinks=tuple(kinks))
+
+
+def with_kink_added(shape: Arrow, x: float, y: float) -> Arrow:
+    """The line with a kink at the point of it nearest (x, y) mm, in that segment; any bend goes (a line is bent or
+    kinked). A label stays on the half of its segment that holds its middle."""
+    points = shape.points
+    best = None
+    for i, (a, b) in enumerate(zip(points, points[1:])):
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        length2 = dx * dx + dy * dy
+        t = max(0.0, min(1.0, ((x - a[0]) * dx + (y - a[1]) * dy) / length2)) if length2 else 0.5
+        at = (a[0] + t * dx, a[1] + t * dy)
+        gap = math.hypot(x - at[0], y - at[1])
+        if best is None or gap < best[0]:
+            best = (gap, i, t, at)
+    _, i, t, at = best
+    label = shape.label_segment
+    if i < label or (i == label and t <= 0.5):
+        label += 1
+    kinks = shape.kinks[:i] + (Kink(*at),) + shape.kinks[i:]
+    return tied(replace(shape, bend=0.0, looseness=1.0, kinks=kinks, label_segment=label))
+
+
+def with_kink_removed(shape: Arrow, k: int) -> Arrow:
+    """The line without kink `k`; its label stays on the segment that took over."""
+    label = shape.label_segment - 1 if shape.label_segment > k else shape.label_segment
+    return replace(shape, kinks=shape.kinks[:k] + shape.kinks[k + 1:], label_segment=label)
+
+
+ELBOWS = ("one, level first", "one, upright first", "two, level first", "two, upright first")
+
+
+def with_elbow(shape: Arrow, how: str) -> Arrow:
+    """The line as a right-angle elbow: one kink (level first: the kink above or below the end, else beside the start) or two
+    kinks with the middle segment halfway across, `how` one of ELBOWS; any bend goes."""
+    (x1, y1), (x2, y2) = (shape.x1, shape.y1), (shape.x2, shape.y2)
+    if how == "one, level first":
+        kinks = (Kink(x2, y1),)
+    elif how == "one, upright first":
+        kinks = (Kink(x1, y2),)
+    elif how == "two, level first":
+        mid = snap((x1 + x2) / 2)
+        kinks = (Kink(mid, y1), Kink(mid, y2))
+    elif how == "two, upright first":
+        mid = snap((y1 + y2) / 2)
+        kinks = (Kink(x1, mid), Kink(x2, mid))
+    else:
+        raise ValueError(f"unknown elbow {how!r}")
+    label = min(shape.label_segment, len(kinks))
+    return tied(replace(shape, bend=0.0, looseness=1.0, kinks=kinks, label_segment=label))
