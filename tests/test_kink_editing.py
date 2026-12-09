@@ -7,6 +7,8 @@ from __future__ import annotations
 
 from dataclasses import replace
 
+import math
+
 import pytest
 
 from tikz_draw import geometry as g
@@ -30,10 +32,29 @@ def L(*kinks, **kw):
 
 def test_a_kink_is_added_on_the_nearest_segment_and_a_bend_goes():
     bent = Arrow(20, 30, 80, 30, bend=30)
-    added = g.with_kink_added(bent, 50, 40)
-    assert added.kinks == (Kink(50, 30),) and added.bend == 0 and added.looseness == 1.0
-    two = g.with_kink_added(added, 70, 31)                   # on the second segment
-    assert two.kinks == (Kink(50, 30), Kink(70, 30))
+    added = g.with_kink_added(bent, 50, 40)                  # 5 mm off the line, on the side clicked
+    assert added.kinks == (Kink(50, 35),) and added.bend == 0 and added.looseness == 1.0
+    on_line = g.with_kink_added(Arrow(20, 30, 80, 30), 50, 30)
+    assert on_line.kinks == (Kink(50, 25),)                  # clicked on the line: up
+    assert g.with_kink_added(Arrow(20, 30, 20, 80), 20, 50).kinks == (Kink(15, 50),)       # upright: left
+    two = g.with_kink_added(on_line, 70, 30)                 # on the second segment, off it
+    points = two.points
+    assert two.kinks[0] == Kink(50, 25) and all(math.dist(a, b) >= g.KINK_NEAR_MM for a, b in zip(points, points[1:]))
+
+
+def test_an_elbow_whose_kinks_would_fall_on_its_ends_stands_off_the_line():
+    """A level or upright line's elbows (user, 2026-12-09: the kinks lay on the ends and could not be picked)."""
+    level = Arrow(20, 30, 80, 30)
+    for how in ("two, level first", "two, upright first"):
+        assert g.with_elbow(level, how).points == [(20, 30), (20, 25), (80, 25), (80, 30)]       # a bracket, up
+        assert g.right_angled(g.with_elbow(level, how))
+    upright = Arrow(40, 20, 41, 80)
+    assert g.with_elbow(upright, "two, level first").points == [(40, 20), (35, 20), (35, 80), (41, 80)]
+    assert g.with_elbow(level, "one, level first").points == [(20, 30), (50, 25), (80, 30)]
+    for line in (level, upright, Arrow(20, 30, 80, 32)):
+        for how in g.ELBOWS:
+            points = g.with_elbow(line, how).points
+            assert all(math.dist(a, b) >= g.KINK_NEAR_MM for a, b in zip(points, points[1:])), (line, how)
 
 
 def test_a_label_stays_on_the_half_of_its_segment_that_holds_its_middle():
@@ -125,8 +146,8 @@ def test_add_a_kink_from_the_menu_drag_it_and_remove_it(widget_with):
     assert "Add a kink here" in labels and "Straighten" not in labels
     widget.add_kink((50.0, 31.0))
     line = drawing_of(host.text).items[0]
-    assert line == Arrow(20, 30, 80, 30, kinks=(Kink(50, 30),))
-    drag(widget, px(50, 30), px(50, 50))                               # a straight line's kink: free
+    assert line == Arrow(20, 30, 80, 30, kinks=(Kink(50, 35),))         # off the line, on the side clicked
+    drag(widget, px(50, 35), px(50, 50))                               # a straight line's kink: free
     assert drawing_of(host.text).items[0].kinks == (Kink(50, 50),)
     widget.menu_point = (50.0, 50.0)
     assert "Remove this kink" in [a.text() for a in widget.context_menu().actions()]

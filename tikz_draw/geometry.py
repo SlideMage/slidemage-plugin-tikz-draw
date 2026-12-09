@@ -637,9 +637,30 @@ def tied(shape: Shape) -> Shape:
     return replace(shape, kinks=tuple(kinks))
 
 
+KINK_OFF_MM = 5.0   # how far a new kink stands off the line, so it, the ends and other kinks can be picked (user, 2026-12-09)
+KINK_NEAR_MM = 4.0  # nearer than this, two of a line's points are hard to pick apart
+
+
+def _off_line(a: tuple[float, float], b: tuple[float, float], at: tuple[float, float], x: float, y: float):
+    """`at` (on the segment a-b) moved KINK_OFF_MM off it: to the side of (x, y), or up (left on an upright
+    segment) when (x, y) is on the line."""
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    length = math.hypot(dx, dy)
+    if not length:
+        return at[0], at[1] - KINK_OFF_MM
+    nx, ny = dy / length, -dx / length                  # one normal of the segment
+    side = (x - at[0]) * nx + (y - at[1]) * ny
+    if abs(side) < 0.5:                                 # on the line: up, or left on an upright segment
+        side = -ny if abs(ny) > 1e-9 else -nx
+    if side < 0:
+        nx, ny = -nx, -ny
+    return snap(at[0] + nx * KINK_OFF_MM), snap(at[1] + ny * KINK_OFF_MM)
+
+
 def with_kink_added(shape: Arrow, x: float, y: float) -> Arrow:
-    """The line with a kink at the point of it nearest (x, y) mm, in that segment; any bend goes (a line is bent or
-    kinked). A label stays on the half of its segment that holds its middle."""
+    """The line with a kink by the point of it nearest (x, y) mm, in that segment, KINK_OFF_MM off it (to the side of
+    (x, y)) so it can be picked apart from the line's ends and other kinks; any bend goes (a line is bent or kinked).
+    A label stays on the half of its segment that holds its middle."""
     points = shape.points
     best = None
     for i, (a, b) in enumerate(zip(points, points[1:])):
@@ -654,7 +675,7 @@ def with_kink_added(shape: Arrow, x: float, y: float) -> Arrow:
     label = shape.label_segment
     if i < label or (i == label and t <= 0.5):
         label += 1
-    kinks = shape.kinks[:i] + (Kink(*at),) + shape.kinks[i:]
+    kinks = shape.kinks[:i] + (Kink(*_off_line(points[i], points[i + 1], at, x, y)),) + shape.kinks[i:]
     return tied(replace(shape, bend=0.0, looseness=1.0, kinks=kinks, label_segment=label))
 
 
@@ -662,6 +683,21 @@ def with_kink_removed(shape: Arrow, k: int) -> Arrow:
     """The line without kink `k`; its label stays on the segment that took over."""
     label = shape.label_segment - 1 if shape.label_segment > k else shape.label_segment
     return replace(shape, kinks=shape.kinks[:k] + shape.kinks[k + 1:], label_segment=label)
+
+
+def _apart(shape: Arrow, count: int) -> tuple[Kink, ...]:
+    """The kinks of an elbow whose kinks would fall on its ends or on each other (its ends nearly level or upright):
+    one kink KINK_OFF_MM off the middle of the line; two as a bracket standing KINK_OFF_MM off it (up from a level
+    line, left of an upright one), its middle segment level or upright, so the right angles stay."""
+    (x1, y1), (x2, y2) = (shape.x1, shape.y1), (shape.x2, shape.y2)
+    if count == 1:
+        mx, my = (x1 + x2) / 2, (y1 + y2) / 2
+        return (Kink(*_off_line((x1, y1), (x2, y2), (mx, my), mx, my)),)
+    if abs(x2 - x1) >= abs(y2 - y1):
+        top = snap(min(y1, y2) - KINK_OFF_MM)
+        return Kink(x1, top), Kink(x2, top)
+    left = snap(min(x1, x2) - KINK_OFF_MM)
+    return Kink(left, y1), Kink(left, y2)
 
 
 ELBOWS = ("one, level first", "one, upright first", "two, level first", "two, upright first")
@@ -683,5 +719,8 @@ def with_elbow(shape: Arrow, how: str) -> Arrow:
         kinks = (Kink(x1, mid), Kink(x2, mid))
     else:
         raise ValueError(f"unknown elbow {how!r}")
+    points = [(x1, y1), *((k.x, k.y) for k in kinks), (x2, y2)]
+    if any(math.dist(a, b) < KINK_NEAR_MM for a, b in zip(points, points[1:])):
+        kinks = _apart(shape, len(kinks))
     label = min(shape.label_segment, len(kinks))
     return tied(replace(shape, bend=0.0, looseness=1.0, kinks=kinks, label_segment=label))
