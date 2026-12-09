@@ -51,6 +51,15 @@ an example of what it draws, style and steps, pinning, and turning, arranging an
 - **Curve** a line: drag the round handle in its middle sideways and the line bends into an arc, written as
   `(a) to[bend left=30] (b)` (`bend right`, and past 90 degrees a `looseness`). Drag it back onto the straight
   line, or pick Straighten in the right-click menu, to straighten it.
+- **Kinks:** right-click a line and pick Add a kink here (a line has up to two from the menu), and it becomes a
+  polyline written as plain TikZ, `(a) -- (50,30) -- (50,60) -- (b)`; hand-written polylines (any number of points)
+  are read as lines too. Drag a kink's diamond handle to move it, right-click it for Remove this kink; Straighten
+  removes them all. Right-angle elbow makes a line with one or two kinks whose segments run level and upright by
+  turns; such a line stays right-angled when you drag an end or a kink (hold Shift to move a kink freely). When an
+  end is pinned to a word or a shape, the kink next to it is tied to it by a `let` path
+  (`let \p1 = (tdw1.south), \p2 = (80,60) in (\p1) -- (\x1,60) -- (\p2)`), so the right angle survives the word moving
+  when the text reflows. Kink rounding sets TikZ's `rounded corners`. A label sits halfway along the longest
+  segment (where the label was first put); a kinked line offers only its ends to pin other lines to, and is not bent.
 - **Text in shapes:** a rectangle, an ellipse or a block arrow can hold text: select it and click the Text button,
   or double-click it. One line per line; a bare %, # or & is escaped for you, and LaTeX works (`$x^2$`,
   `\textbf{...}`). It is written as a node in the shape's middle, `($(20,30)!0.5!(60,50)$) node[align=center,
