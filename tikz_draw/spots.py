@@ -62,7 +62,8 @@ def spot_point(shape, x: str, y: str) -> tuple[float, float]:
 
 def new_name(drawing: Drawing) -> str:
     """A shape name not used in the drawing yet: tds1, tds2, ..."""
-    used = {int(m.group(1)) for _, s in drawing.shapes if s.name and (m := re.match(r"tds(\d+)\Z", s.name))}
+    used = {int(m.group(1)) for _, s in drawing.shapes
+            if (m := re.match(r"tds(\d+)\Z", getattr(s, "name", None) or ""))}
     k = 1
     while k in used:
         k += 1
@@ -76,7 +77,7 @@ def spot_pins(shape) -> list[Spot]:
 def depends_on(drawing: Drawing, index: int, target: int) -> bool:
     """Whether the shape at `index` is (through other shapes) the one at `target` is pinned to: pinning `index`'s end
     to `target` would make a loop TikZ cannot draw."""
-    names = {s.name: i for i, s in drawing.shapes if s.name}
+    names = {s.name: i for i, s in drawing.shapes if getattr(s, "name", None)}
     seen, todo = set(), [target]
     while todo:
         k = todo.pop()

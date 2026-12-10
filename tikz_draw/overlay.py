@@ -879,7 +879,7 @@ class DrawOverlay(QWidget):
             if pin is None:
                 continue
             if isinstance(pin, Spot):       # a point of another shape, where that shape is shown
-                target = next((s for _, s in self.drawing.shapes if s.name == pin.name), None)
+                target = next((s for _, s in self.drawing.shapes if getattr(s, "name", None) == pin.name), None)
                 target = self.resolved(target, depth + 1) if target is not None and depth < 8 else None
                 if target is None:
                     return None
@@ -1101,6 +1101,8 @@ class DrawOverlay(QWidget):
             self.update()
             return
         self._rendering = False
+        if self.page is not None and (page is None or page.slide != self.page.slide):
+            self._cancel_drag()         # a drag belongs to the slide it began on
         if page is None:
             if self.page is not None:
                 self._held = (self.page.slide, self.selected)
@@ -1112,6 +1114,13 @@ class DrawOverlay(QWidget):
                 self.selected = None
         self.page = page
         self.reload()
+
+    def _cancel_drag(self) -> None:
+        """Drop a drag in progress and everything painted for it, changing nothing."""
+        self.drag = self.preview = self.band = None
+        self.group_preview, self.guides, self.spot_targets = {}, [], []
+        self.hover_word = self.hover_spot = self.pointer = None
+        self.pin_waits = False
 
     def reload(self) -> None:
         """Read the slide's drawing again (it may have been typed in the Source view) and what the page shows."""
