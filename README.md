@@ -129,6 +129,10 @@ an example of what it draws, style and steps, pinning, and turning, arranging an
   they are not drawn on. Deleting a shape frees the ends pinned to it where they were; a shape cannot be pinned to one
   that is (through others) pinned to it. Pinning to words takes second place: a shape's point near the end wins. The
   pin button, Ctrl and Shift work as for words. A rectangle's or ellipse's own handles pin only to words.
+- **Slides with pauses:** when `\pause` or `\conditionalpause[...]` comes before the drawing, its block starts with
+  `\onslide<1->`, so its shapes show on every step, in place (without it, the drawing after the pauses showed only on
+  the last step); each shape's own steps (Shown on steps) still apply. A line pinned to a word after pauses shows from
+  that word's step on.
 - **Drawing order:** later shapes lie on top of earlier ones. Move the selected shape with the order button: Bring
   forward (PgUp) or Send backward (PgDn) one step at a time, Bring to front (Shift+PgUp) or Send to back
   (Shift+PgDn).
