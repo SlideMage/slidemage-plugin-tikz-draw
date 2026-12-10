@@ -1,6 +1,6 @@
 id = "tikz-draw"
 name = "TikZ drawing"
-version = "0.9.1"
+version = "0.9.2"
 api_version = 1
 requires_slidemage = ">=1.2"
 summary = "Draw rectangles, ellipses and arrows on the slide preview; the slide gets plain TikZ you can edit by hand."
