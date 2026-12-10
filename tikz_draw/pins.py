@@ -94,16 +94,81 @@ def new_name(text: str) -> str:
     return f"{PREFIX}{number}"
 
 
+MATH_ENVIRONMENTS = ("equation", "equation*", "align", "align*", "gather", "gather*", "multline", "multline*",
+                     "eqnarray", "eqnarray*", "math", "displaymath", "flalign", "flalign*", "alignat", "alignat*")
+TEXT_IN_MATH_RE = re.compile(r"\\(?:text|textrm|textbf|textit|mbox|hbox|intertext)\s*\{")
+
+
+def in_math(text: str, position: int) -> bool:
+    """Whether text[position] is in math mode: between $...$, $$...$$, \\(...\\), \\[...\\] or in a math environment
+    (equation, align, ...), and not in a \\text{...} inside it. Comments are skipped."""
+    math, i = False, 0
+    while i < position:
+        char = text[i]
+        if char == "%":
+            newline = text.find("\n", i)
+            i = len(text) if newline < 0 else newline
+            continue
+        if char == "\\":
+            two = text[i:i + 2]
+            if two in ("\\(", "\\["):
+                math = True
+            elif two in ("\\)", "\\]"):
+                math = False
+            elif match := re.compile(r"\\(begin|end)\s*\{([^}]*)\}").match(text, i):
+                if match.group(2).strip() in MATH_ENVIRONMENTS:
+                    math = match.group(1) == "begin"
+                i = match.end()
+                continue
+            elif math and (match := TEXT_IN_MATH_RE.match(text, i)):
+                close = _closing(text, match.end() - 1)
+                if close is not None and close >= position:
+                    return False            # in text inside math
+                i = (close + 1) if close is not None else match.end()
+                continue
+            i += 2
+            continue
+        if char == "$":
+            math = not math
+            i += 2 if text[i:i + 2] == "$$" else 1
+            continue
+        i += 1
+    return math
+
+
 def wrap(text: str, start: int, end: int, name: str) -> str:
-    """`text` with text[start:end] wrapped as the node `name`."""
-    return f"{text[:start]}{MACRO}{{{name}}}{{{text[start:end]}}}{text[end:]}"
+    """`text` with text[start:end] wrapped as the node `name`. In math, the word goes in $...$ inside the node, whose
+    content TikZ sets as text (user, 2026-12-10: a pinned number in a formula got the text font)."""
+    word = text[start:end]
+    if in_math(text, start):
+        word = f"${word}$"
+    return f"{text[:start]}{MACRO}{{{name}}}{{{word}}}{text[end:]}"
+
+
+def _word(text: str, wrapper: Wrapper) -> str:
+    """The wrapper's word as it was before wrap: without the $...$ wrap put around a word in math."""
+    word = text[wrapper.inner_start:wrapper.inner_end]
+    if len(word) > 2 and word[0] == "$" and word[-1] == "$" and "$" not in word[1:-1] and in_math(text, wrapper.start):
+        return word[1:-1]
+    return word
+
+
+def math_kept(text: str) -> str:
+    """`text` with the plugin's wrappers (tdw1, ...) in math holding their word in $...$, so it keeps its math font
+    (wrappers made before 0.9.4 held the bare word)."""
+    for wrapper in reversed(wrappers(text)):
+        word = text[wrapper.inner_start:wrapper.inner_end]
+        if re.fullmatch(rf"{PREFIX}\d+", wrapper.name) and word.strip() and "$" not in word \
+                and in_math(text, wrapper.start):
+            text = text[:wrapper.inner_start] + f"${word}$" + text[wrapper.inner_end:]
+    return text
 
 
 def unwrap(text: str, name: str) -> str:
     """`text` with the wrapper called `name` replaced by its word (unchanged when there is none)."""
     for w in wrappers(text):
         if w.name == name:
-            return text[:w.start] + text[w.inner_start:w.inner_end] + text[w.end:]
+            return text[:w.start] + _word(text, w) + text[w.end:]
     return text
 
 
@@ -118,8 +183,8 @@ def unwrap_unused(text: str) -> str:
     """`text` without the plugin's wrappers (tdw1, tdw2, ...) that nothing refers to any more."""
     for wrapper in reversed(wrappers(text)):
         if re.fullmatch(rf"{PREFIX}\d+", wrapper.name) and not _referred(text, wrapper):
-            text = text[:wrapper.start] + text[wrapper.inner_start:wrapper.inner_end] + text[wrapper.end:]
-    return text
+            text = text[:wrapper.start] + _word(text, wrapper) + text[wrapper.end:]
+    return math_kept(text)
 
 
 def same_place(rendered: str, current: str, start: int, end: int) -> tuple[int, int] | None:
