@@ -637,6 +637,39 @@ def tied(shape: Shape) -> Shape:
     return replace(shape, kinks=tuple(kinks))
 
 
+def with_right_angles(shape: Arrow) -> Arrow:
+    """The kinked line (any number of kinks) turning only at right angles: its segments level and upright by turns,
+    the ends where they are, each kink moved as little as it takes (of the two ways to start, upright or level, the
+    one that moves the kinks less). Kinks next to a pinned end are tied to it (see tied)."""
+    if not isinstance(shape, Arrow) or not shape.kinks:
+        return shape
+    points = shape.points
+    start, end, old = points[0], points[-1], points[1:-1]
+
+    def laid(upright_first: bool) -> list[tuple[float, float]]:
+        found, before = [], start
+        for k, (x, y) in enumerate(old):
+            upright = upright_first == (k % 2 == 0)         # the segment that ends in this kink
+            x, y = (before[0], y) if upright else (x, before[1])
+            found.append((x, y))
+            before = (x, y)
+        # The last segment runs the other way from the one before it: the last kink's free coordinate meets the end.
+        last_upright = upright_first == (len(old) % 2 == 0)
+        x, y = found[-1]
+        found[-1] = (end[0], y) if last_upright else (x, end[1])
+        return found
+
+    def moved(found):
+        return sum(math.dist(a, b) for a, b in zip(found, old))
+    upright, level = laid(True), laid(False)
+    if abs(moved(upright) - moved(level)) > 1e-6:
+        found = upright if moved(upright) < moved(level) else level
+    else:                                               # as far either way: as the first segment runs now
+        found = upright if abs(old[0][1] - start[1]) >= abs(old[0][0] - start[0]) else level
+    kinks = tuple(Kink(snap(x, 0.001), snap(y, 0.001)) for x, y in found)
+    return tied(replace(shape, kinks=kinks))
+
+
 KINK_OFF_MM = 5.0   # how far a new kink stands off the line, so it, the ends and other kinks can be picked (user, 2026-12-09)
 KINK_NEAR_MM = 4.0  # nearer than this, two of a line's points are hard to pick apart
 

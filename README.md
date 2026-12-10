@@ -55,7 +55,9 @@ an example of what it draws, style and steps, pinning, and turning, arranging an
   polyline written as plain TikZ, `(a) -- (50,30) -- (50,60) -- (b)`; hand-written polylines (any number of points)
   are read as lines too. Drag a kink's diamond handle to move it, right-click it for Remove this kink; Straighten
   removes them all. Right-angle elbow makes a line with one or two kinks whose segments run level and upright by
-  turns; such a line stays right-angled when you drag an end or a kink (hold Shift to move a kink freely). When an
+  turns; Right angles at the kinks does the same for a line with any number of kinks (a hand-written one too),
+  keeping its ends and moving each kink as little as it takes. Such a line stays right-angled when you drag an end or
+  a kink (hold Shift to move a kink freely). When an
   end is pinned to a word or a shape, the kink next to it is tied to it by a `let` path
   (`let \p1 = (tdw1.south), \p2 = (80,60) in (\p1) -- (\x1,60) -- (\p2)`), so the right angle survives the word moving
   when the text reflows. Kink rounding sets TikZ's `rounded corners`. A label sits halfway along the longest
