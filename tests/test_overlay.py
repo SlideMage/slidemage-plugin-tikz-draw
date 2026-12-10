@@ -14,7 +14,7 @@ from PySide6.QtCore import QPoint, Qt  # noqa: E402
 from PySide6.QtGui import QIcon  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 
-from tikz_draw.model import Ellipse, Rect, Style  # noqa: E402
+from tikz_draw.model import Ellipse, Rect, Style, TextNote  # noqa: E402
 from tikz_draw.overlay import DrawOverlay, paint_color  # noqa: E402
 from tikz_draw.source_block import drawing_of  # noqa: E402
 
@@ -276,3 +276,41 @@ def test_a_shape_stays_selected_while_the_preview_shows_no_page_between_renders(
     other.slide = Path("slides/xyz-EN-Other-current.tex")
     widget._page_changed(other)
     assert widget.selected is None
+
+
+def test_a_text_on_the_slide_leaves_line_ends_draggable(qapp):
+    """A text note has no name, which pinning an end to other shapes once assumed (user, 2026-12-10: with a text on
+    the slide, a line's ends could be gripped but not dragged)."""
+    host = Host(SLIDE)
+    widget = DrawOverlay(host, Context(page()))
+    widget.resize(800, 450)
+    widget.show()
+    widget.set_tool("line")
+    drag(widget, px(30, 50), px(100, 50))
+    widget.commit(lambda d: d.adding(TextNote(110, 20, "a")), lambda d: len(d.items) - 1)
+    widget.set_tool("select")
+    drag(widget, px(60, 50), px(60, 50))            # select the line
+    drag(widget, px(100, 50), px(130, 70))          # its end, then its start
+    drag(widget, px(30, 50), px(20, 40))
+    assert "(20,40) -- (130,70)" in host.text
+    widget.set_tool("line")
+    drag(widget, px(20, 80), px(60, 80))            # and a new line, pinned to the first one's end
+    widget.set_tool("select")
+    drag(widget, px(40, 80), px(40, 80))
+    drag(widget, px(60, 80), px(130, 70))
+    assert "(tds1-b)" in host.text
+    widget.close()
+    widget.deleteLater()
+
+
+def test_another_slide_drops_a_drag_in_progress(overlay):
+    """No line follows the pointer onto the next slide when a drag was never finished (user, 2026-12-10)."""
+    widget, _ = overlay
+    widget.set_tool("line")
+    QTest.mousePress(widget, LEFT, Qt.KeyboardModifier.NoModifier, px(30, 50))
+    QTest.mouseMove(widget, px(100, 50))
+    assert widget.preview is not None
+    other = page()
+    other.slide = Path("other-current.tex")
+    widget._page_changed(other)
+    assert widget.drag is None and widget.preview is None
