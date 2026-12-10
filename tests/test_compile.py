@@ -558,3 +558,21 @@ def test_a_line_pinned_to_a_text_note_meets_the_text_where_tikz_sets_it(render):
     print("TikZ south", top, "editor", shown, "TikZ east", east, "editor", spots.spot_point(note, "b", "m"))
     assert abs(upright[0][0][0] - 60) < 0.3 and 40 < top < 46
     assert abs(top - shown[1]) < 0.5 and abs(east - spots.spot_point(note, "b", "m")[0]) < 0.5
+
+
+def test_a_line_with_three_kinks_made_right_angled_draws_only_level_and_upright_segments(render):
+    """Slide hes's case (user, 2026-12-10): three kinks, the end pinned to a text's east, squared."""
+    from tikz_draw import geometry as g
+    from tikz_draw import spots
+    from tikz_draw.model import Kink, Spot, TextNote
+
+    note = TextNote(111, 52.5, "Alpha", name="tds1")
+    line = Arrow(20, 30, 0, 0, pin2=Spot("tds1", "b", "m"),
+                 kinks=(Kink(29.6, 34.6), Kink(153.5, 34.6), Kink(153.5, 50)))
+    line = g.with_right_angles(line)
+    (drawings, _), = render(with_drawing(SLIDE, spots.tidy(Drawing((note, line)))))
+    segments = [((item[1].x * MM, item[1].y * MM), (item[2].x * MM, item[2].y * MM)) for d in drawings
+                if d.get("color") and near(d["color"], RED) for item in d["items"] if item[0] == "l"]
+    long = [(s, e) for s, e in segments if math.dist(s, e) > 3]
+    assert len(long) >= 4, segments
+    assert all(abs(s[0] - e[0]) < 0.1 or abs(s[1] - e[1]) < 0.1 for s, e in long), long

@@ -1675,6 +1675,10 @@ class DrawOverlay(QWidget):
     def remove_kink(self, k: int) -> None:
         self._edit_line(lambda line: g.with_kink_removed(line, k) if k < len(line.kinks) else line)
 
+    def square_kinks(self) -> None:
+        """Make the selected kinked line turn only at right angles, however many kinks it has (g.with_right_angles)."""
+        self._edit_line(g.with_right_angles)
+
     def set_elbow(self, how: str) -> None:
         """Make the selected line a right-angle elbow (g.ELBOWS)."""
         self._edit_line(lambda line: g.with_elbow(line, how))
@@ -1724,6 +1728,10 @@ class DrawOverlay(QWidget):
                 "Level and upright segments only; the right angles stay when you move an end (also one pinned to a word)")
         menu.addMenu(sub)
         if shape.kinks:
+            square = menu.addAction("Right angles at the kinks", self.square_kinks)
+            square.setEnabled(not g.right_angled(shown))
+            square.setToolTip("Level and upright segments only, the ends and every kink kept (each kink moved as little "
+                              "as it takes); the right angles stay when you move an end")
             sub = self.kink_round_menu()
             sub.setTitle("Kink rounding")
             menu.addMenu(sub)
