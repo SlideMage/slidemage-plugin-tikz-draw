@@ -114,11 +114,13 @@ an example of what it draws, style and steps, pinning, and turning, arranging an
   the pointer says pinning has to wait.
   Needs SlideMage 1.2.2-beta.2 or later (the page's words).
 - **Ends pinned to other shapes:** while you drag a line's or block arrow's end, the points of the other shapes show
-  as small rings: a rectangle's or ellipse's corners, side middles and center, a line's or block arrow's ends and
-  middle. Drop the end within 2.5 mm of one and it is pinned there (the ring fills): when that shape moves or is
+  as small rings: a rectangle's, ellipse's or text's corners, side middles and center, a line's or block arrow's
+  ends and middle. Drop the end within 2.5 mm of one and it is pinned there (the ring fills): when that shape moves or is
   resized, the end follows. The shape gets a name (`tds1`) and writes its two points as coordinates,
   `(20,30) coordinate (tds1-a) rectangle (60,50) coordinate (tds1-b)`; the end refers to them, `(tds1-a |- tds1-b)`
-  for the bottom left corner, `($(tds1-a)!0.5!(tds1-b)$)` for the center. TikZ knows a coordinate only once its shape
+  for the bottom left corner, `($(tds1-a)!0.5!(tds1-b)$)` for the center. Text on its own names its node and takes
+  the node's corners, so the line meets the text where TikZ sets it: `\node[align=center] (tds1) at (60,40) {...}
+  (tds1.north west) coordinate (tds1-a) (tds1.south east) coordinate (tds1-b);`. TikZ knows a coordinate only once its shape
   is drawn, so a pinned shape is kept after the shapes it is pinned to in the drawing order, and on no reveal step
   they are not drawn on. Deleting a shape frees the ends pinned to it where they were; a shape cannot be pinned to one
   that is (through others) pinned to it. Pinning to words takes second place: a shape's point near the end wins. The

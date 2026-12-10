@@ -31,12 +31,12 @@ def test_other_nodes_are_kept_as_written():
         TextNote(0, 0, "  ")
 
 
-def test_a_note_is_picked_moved_and_snapped_but_has_no_handles_or_points():
+def test_a_note_is_picked_moved_and_snapped_has_no_handles_and_offers_points():
     note = TextNote(40, 30, "Hello world")
     left, top, right, bottom = note.box
     assert left < 40 < right and top < 30 < bottom
     assert g.hit(note, 40, 30, 0.5) == "edge" and g.hit(note, 40, 40, 0.5) is None
-    assert g.handles(note) == {} and spots.codes(note) == ()
+    assert g.handles(note) == {} and spots.codes(note) == spots.BOX_CODES        # points since 2026-12-10
     assert g.moved(note, 1, 2) == TextNote(41, 32, "Hello world")
     assert g.snapped(TextNote(40.2, 30.3, "x")) == TextNote(40, 30.5, "x")
     assert len(TextNote(0, 0, "a \\\\ b").box) == 4 and TextNote(0, 0, "a \\\\ b").box[3] > note.box[3] - 30
