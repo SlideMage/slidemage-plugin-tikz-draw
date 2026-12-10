@@ -576,3 +576,18 @@ def test_a_line_with_three_kinks_made_right_angled_draws_only_level_and_upright_
     long = [(s, e) for s, e in segments if math.dist(s, e) > 3]
     assert len(long) >= 4, segments
     assert all(abs(s[0] - e[0]) < 0.1 or abs(s[1] - e[1]) < 0.1 for s, e in long), long
+
+
+def test_a_number_pinned_in_a_formula_keeps_its_math_font(render):
+    """Slide hes (user, 2026-12-10): the pinned 7 in "$x = 7 + 8$" is set in the same font as the 8 beside it, and an
+    arrow points at it."""
+    from tikz_draw import pins
+    from tikz_draw.model import Pin
+
+    text = SLIDE.replace("Some text.", "Then $x = 7 + 8$ holds.")
+    start = text.index("7 +")
+    text = pins.wrap(text, start, start + 1, "tdw1")
+    assert "\\SMTikzword{tdw1}{$7$}" in text
+    spans, = render(with_drawing(text, Drawing((Arrow(60, 90, 0, 0, pin2=Pin("tdw1", "south")),))), spans=True)
+    fonts = {s["text"].strip(): s["font"] for s in spans if s["text"].strip() in ("7", "8")}
+    assert set(fonts) == {"7", "8"} and fonts["7"] == fonts["8"], fonts
