@@ -576,3 +576,16 @@ def test_a_line_with_three_kinks_made_right_angled_draws_only_level_and_upright_
     long = [(s, e) for s, e in segments if math.dist(s, e) > 3]
     assert len(long) >= 4, segments
     assert all(abs(s[0] - e[0]) < 0.1 or abs(s[1] - e[1]) < 0.1 for s, e in long), long
+
+
+def test_a_drawing_after_pauses_is_in_place_on_every_step(render):
+    """Slide hes (user, 2026-12-10): with \\conditionalpause steps before the block, a shape without steps shows on
+    every step where its millimeters say, and one from step 2 on only from step 2."""
+    slide = ("\\setSlideVersion{1-0-0}\n\\begin{standardframe}{T}\n\t\\begin{itemize}\n\t\t\\item One\n"
+             "\t\t\\conditionalpause[instructor]\n\t\t\\item Two\n\t\t\\conditionalpause[instructor]\n"
+             "\t\t\\item Three\n\t\\end{itemize}\n\\end{standardframe}\n")
+    drawing = Drawing((Arrow(20, 60, 60, 60), Arrow(20, 70, 60, 70, reveal=Reveal(2))))
+    pages = render(with_drawing(slide, drawing))
+    found = [sorted(round(item[1].y * MM, 1) for d in drawings if d.get("color") and near(d["color"], RED)
+                    for item in d["items"] if item[0] == "l") for drawings, _ in pages]
+    assert found == [[60.0], [60.0, 70.0], [60.0, 70.0]], found

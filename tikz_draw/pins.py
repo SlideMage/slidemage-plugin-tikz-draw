@@ -28,6 +28,8 @@ REVEAL_OPENERS = (
     re.compile(r"\\(?:visible|uncover|only|onslide)\s*<\s*(\d+)[^>]*>\s*\{"),
 )
 ITEM_RE = re.compile(r"\\item\s*<\s*(\d+)[^>]*>")
+PAUSE_RE = re.compile(r"\\(?:pause|conditionalpause)\b")
+FRAME_START_RE = re.compile(r"\\begin\s*\{\w*frame\}")
 MARK_RE = re.compile(r"\\SMTikzmark\s*\{\s*([A-Za-z][\w-]*)\s*\}")
 BASELINE = 0.78     # where the baseline lies in a word's box, from its top: about the font's ascent
 
@@ -175,8 +177,15 @@ def nearest_anchor(box: tuple[float, float, float, float], x: float, y: float) -
 
 def first_step(text: str, position: int) -> int | None:
     """The first reveal step the text at `position` shows on, when an overlay specification around it says so
-    (\\deckreveal[2]{...}, \\visible<2->{...}, \\item<2->); None when nothing around it limits it."""
+    (\\deckreveal[2]{...}, \\visible<2->{...}, \\item<2->) or pauses come before it (\\pause,
+    \\conditionalpause[...]: one step each); None when nothing limits it."""
     best = None
+    frame = FRAME_START_RE.search(text, 0, position)
+    pauses = 0
+    for line in text[frame.end() if frame else 0:position].split("\n"):
+        pauses += len(PAUSE_RE.findall(re.split(r"(?<!\\)%", line, maxsplit=1)[0]))
+    if pauses:
+        best = 1 + pauses
     for opener in REVEAL_OPENERS:
         for match in opener.finditer(text, 0, position):
             close = _closing(text, match.end() - 1)

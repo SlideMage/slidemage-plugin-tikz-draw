@@ -28,6 +28,12 @@ WRAPPER = r"\s*\\vbox\s+to\s+0pt\s*\{\s*\\vss\s*"
 ILLUSTRATION_OPENING_RE = re.compile(WRAPPER + r"\\begin\{tikzillustration\}")
 ILLUSTRATION_ID_RE = re.compile(r"\\begin\{tikzillustration\}\s*(?:\[[^\]]*\])?\s*\{([^{}]*)\}")
 ILLUSTRATION_END = "\\end{tikzillustration}"
+# A pause before the block (\pause, \conditionalpause[...], or \onslide<...> without braces) would leave it to the
+# last step and, on the steps before, misplace its remember-picture shapes; "\onslide<1->" before the pictures puts
+# the block back on every step, its shapes' own reveals (\deckreveal[2]{...}) still working.
+PAUSE_RE = re.compile(r"\\(?:pause|conditionalpause)\b|\\onslide\s*<[^>]*>(?!\s*\{)")
+EVERY_STEP = "\\onslide<1->"
+EVERY_STEP_RE = re.compile(r"[ \t]*\\onslide\s*<\s*1\s*-\s*>[^\n]*\n")
 
 
 class BlockError(Exception):
@@ -75,7 +81,8 @@ def find(text: str) -> Found | None:
     if start is None:
         return None
     after_comment = _line_end(text, start)
-    pictures, position = [], after_comment
+    every = EVERY_STEP_RE.match(text, after_comment)
+    pictures, position = [], every.end() if every is not None else after_comment
     while ILLUSTRATION_OPENING_RE.match(text, position):
         close = text.find(ILLUSTRATION_END, position)
         name = ILLUSTRATION_ID_RE.search(text, position, close if close >= 0 else len(text))
@@ -177,9 +184,18 @@ def _insert(text: str, position: int, block_text: str) -> str:
     return text[:position] + prefix + block_text + text[position:]
 
 
-def _written(drawing: Drawing, found: Found | None, indent: str) -> str:
-    """The block's text for `drawing`: the comment line, a described picture for each of its pictures, the picture of
-    its other shapes; the found block's openings and closings as they were. Ends with a line break."""
+def _paused(text: str, position: int) -> bool:
+    """Whether a pause comes before `position` in the text, outside comments."""
+    for line in text[:position].split("\n"):
+        if PAUSE_RE.search(re.split(r"(?<!\\)%", line, maxsplit=1)[0]):
+            return True
+    return False
+
+
+def _written(drawing: Drawing, found: Found | None, indent: str, paused: bool = False) -> str:
+    """The block's text for `drawing`: the comment line, "\\onslide<1->" when a pause comes before the block
+    (`paused`), a described picture for each of its pictures, the picture of its other shapes; the found block's
+    openings and closings as they were. Ends with a line break."""
     if found is None:
         comment, main = (new_block(part(drawing, None), indent) + "\n").split("\n", 1)
         comment += "\n"
@@ -189,7 +205,9 @@ def _written(drawing: Drawing, found: Found | None, indent: str) -> str:
     have = dict(found.pictures) if found is not None else {}
     pictures = [write_block(have[name], part(drawing, name)) if name in have
                 else new_illustration(part(drawing, name), name, indent) for name in ids(drawing)]
-    text = comment + "".join(p if p.endswith("\n") else p + "\n" for p in pictures) + main
+    every = f"{indent}{EVERY_STEP}  % on every step, whatever pauses come before (each shape's own steps apply)\n" \
+        if paused else ""
+    text = comment + every + "".join(p if p.endswith("\n") else p + "\n" for p in pictures) + main
     return text if text.endswith("\n") else text + "\n"
 
 
@@ -204,18 +222,18 @@ def with_drawing(text: str, drawing: Drawing) -> str:
     if found is not None:
         if empty:
             return text[:found.start] + text[found.end:]
-        block_text = _written(drawing, found, "")
+        block_text = _written(drawing, found, "", _paused(text, found.start))
         if _at_frame_end(text, found):
             if not text[:found.end].endswith("\n"):
                 block_text = block_text[:-1]
             return text[:found.start] + block_text + text[found.end:]
         text = text[:found.start] + text[found.end:]
         position, _ = insert_point(text)
-        return _insert(text, position, block_text)
+        return _insert(text, position, _written(drawing, found, "", _paused(text, position)))
     if empty:
         return text
     position, indent = insert_point(text)
-    return _insert(text, position, _written(drawing, None, indent))
+    return _insert(text, position, _written(drawing, None, indent, _paused(text, position)))
 
 
 def without_drawing(text: str) -> str:
