@@ -1,5 +1,7 @@
 # TikZ drawing release history
 
+v0.9.3 (2026-12-10, a beta in the private repository): Right angles at the kinks: right-click a kinked line, whatever its number of kinks (a hand-written one too), and its segments run level and upright by turns, its ends where they were and each kink moved as little as it takes; a kink next to a pinned end is tied to it, so the right angle survives the word or shape moving.
+
 v0.9.2 (2026-12-10, a beta in the private repository): Free text offers points to pin lines to: while a line's or block arrow's end is dragged, a text note shows its corners, the middles of its sides and its center (a turned one its two corners and center), and an end dropped there stays pinned when the text moves. The note then names its node and its corners, `\node[align=center] (tds1) at (x,y) {...} (tds1.north west) coordinate (tds1-a) (tds1.south east) coordinate (tds1-b);`, so the line meets the text where TikZ sets it. The editor's guess of a text's box includes TikZ's padding around the text, so it shows these points where TikZ puts them.
 
 v0.9.1 (2026-12-10, a beta in the private repository): With a text on the slide, a line's ends can be dragged again (the drag stopped with an error), and a drag no longer follows the pointer onto the next slide.
