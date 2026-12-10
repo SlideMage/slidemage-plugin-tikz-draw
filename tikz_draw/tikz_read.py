@@ -43,7 +43,9 @@ SPOT_MID_RE = re.compile(rf"\(\s*\$\s*\(\s*{SPOT_POINT}\s*\)\s*!\s*0?\.5\s*!\s*\
 # A line with an end on a named node: "(tdw1.south) -- (80,40)", "(a) -- (b.north east)".
 ENDS_RE = re.compile(r"(\((?:[^()]|\([^()]*\))*\))\s*(?:--|to\s*\[([^\[\]]*)\])\s*(\((?:[^()]|\([^()]*\))*\))\s*\Z")
 # A text note: "\node[black, align=center, font=\small] at (40,30) {Text};".
-NOTE_RE = re.compile(rf"\\node\s*\[([^\[\]]*)\]\s*at\s*{POINT}\s*\{{(.*)\}}\s*;\s*\Z")
+NOTE_RE = re.compile(rf"\\node\s*\[([^\[\]]*)\]\s*(?:\((tds\d+)\)\s*)?at\s*{POINT}\s*\{{(.*)\}}"
+                     r"(\s*\(\2\.north\s+west\)\s*coordinate\s*\(\2-a\)\s*\(\2\.south\s+east\)\s*"
+                     r"coordinate\s*\(\2-b\))?\s*;\s*\Z")
 # A line with a label: "(a) -- node[midway, sloped, above, align=center] {Text} (b)", the connector may be a "to[...]".
 LABEL_RE = re.compile(r"(\((?:[^()]|\([^()]*\))*\))\s*(--|to\s*\[[^\[\]]*\])\s*node\s*\[([^\[\]]*)\]\s*\{(.*)\}\s*"
                       r"(\((?:[^()]|\([^()]*\))*\))\s*\Z")
@@ -296,7 +298,10 @@ def _note(command: str, reveal: Reveal | None, line: str) -> TextNote | None:
     match = NOTE_RE.match(command.strip())
     if match is None:
         return None
-    text = match.group(6)
+    text = match.group(7)
+    name = match.group(2)
+    if (name is None) != (match.group(8) is None):
+        return None             # a named node without its points, or the other way round: kept as written
     depth = 0
     for ch in text:
         depth += {"{": 1, "}": -1}.get(ch, 0)
@@ -309,12 +314,12 @@ def _note(command: str, reveal: Reveal | None, line: str) -> TextNote | None:
     if len(colors) > 1:
         return None
     found = _text_options(match.group(1))
-    x, y = _point(match.groups(), 1)
+    x, y = _point(match.groups(), 2)
     turns = [float(m.group(1)) for o in options if (m := TURN_RE.fullmatch(o))]
     if len(turns) > 1 or (turns and not -180 < turns[0] <= 180):
         return None
     note = TextNote(x, y, text, Style(colors[0] if colors else None), reveal, line, text_size=found["text_size"],
-                    text_spread=found["text_spread"], rotate=turns[0] if turns else 0.0)
+                    text_spread=found["text_spread"], rotate=turns[0] if turns else 0.0, name=name)
     if sorted(_squeezed(o) for o in options) != sorted(_squeezed(o) for o in split_options(
             _draw_parts_note(note_command(note)))):
         return None             # options the editor does not write: kept as written

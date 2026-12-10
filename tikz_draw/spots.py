@@ -13,7 +13,7 @@ import re
 from dataclasses import replace
 
 from .illustrations import ordered, self_contained
-from .model import Arrow, BlockArrow, Drawing, Ellipse, Rect, Reveal, Spot, turned
+from .model import Arrow, BlockArrow, Drawing, Ellipse, Rect, Reveal, Spot, TextNote, turned
 
 BOX_CODES = tuple((x, y) for y in ("a", "m", "b") for x in ("a", "m", "b"))      # corners, middles, center
 LINE_CODES = (("a", "a"), ("m", "m"), ("b", "b"))                                 # ends and middle
@@ -30,7 +30,7 @@ ENDS = (Arrow, BlockArrow)                                                      
 def points(shape) -> tuple[tuple[float, float], tuple[float, float]]:
     """A shape's points a and b (mm), as it writes them: a box's first and second corner, a line's start and end;
     a turned box's turned with it, as TikZ names them."""
-    if isinstance(shape, Ellipse):
+    if isinstance(shape, (Ellipse, TextNote)):      # a text note's: its node's corners, as the editor guesses them
         left, top, right, bottom = shape.box
         a, b = (left, top), (right, bottom)
     else:
@@ -46,8 +46,10 @@ def codes(shape) -> tuple[tuple[str, str], ...]:
     ends: its middle, halfway between them, is off the line."""
     if isinstance(shape, Arrow) and (shape.controls is not None or shape.kinks):
         return LINE_CODES[::2]
+    if isinstance(shape, TextNote):     # its node's corners, the middles of its sides and its center (user, 2026-12-10)
+        return TURNED_CODES if shape.rotate else BOX_CODES
     if not isinstance(shape, (Rect, Ellipse, Arrow, BlockArrow)):
-        return ()                   # a text note has no points to pin to
+        return ()
     if isinstance(shape, (Rect, Ellipse)) and shape.rotate:
         return TURNED_CODES if isinstance(shape, Rect) and shape.outline == "rectangle" else TURNED_CENTER
     if isinstance(shape, Rect) and shape.outline != "rectangle":

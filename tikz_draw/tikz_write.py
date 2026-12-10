@@ -269,7 +269,11 @@ def note_command(note: TextNote) -> str:
         opts.append(font)
     if note.rotate:
         opts.append(f"rotate={fmt(note.rotate)}")
-    return f"\\node[{', '.join(opts)}] at ({fmt(note.x)},{fmt(note.y)}) {{{note.text}}};"
+    if note.name is None:
+        return f"\\node[{', '.join(opts)}] at ({fmt(note.x)},{fmt(note.y)}) {{{note.text}}};"
+    n = note.name               # its corners name its points (model.Spot), as TikZ sets the text
+    return (f"\\node[{', '.join(opts)}] ({n}) at ({fmt(note.x)},{fmt(note.y)}) {{{note.text}}}"
+            f" ({n}.north west) coordinate ({n}-a) ({n}.south east) coordinate ({n}-b);")
 
 
 def draw_command(item: Item) -> str:

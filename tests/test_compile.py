@@ -534,3 +534,27 @@ def test_a_gap_at_a_pinned_end_stops_the_line_that_far_from_its_word(render):
     tops = sorted(min(a, b) for a, b in legs)
     assert len(tops) == 2, legs
     assert tops[1] - tops[0] == pytest.approx(3, abs=0.2)
+
+
+def test_a_line_pinned_to_a_text_note_meets_the_text_where_tikz_sets_it(render):
+    """Free text offers points (user, 2026-12-10): a line pinned to the south of a named text note ends at its node's
+    south, close to where the editor shows that point."""
+    from tikz_draw import spots
+    from tikz_draw.model import Spot, TextNote
+
+    note = TextNote(60, 40, "Revenue rises", name="tds1")
+    line = Arrow(60, 90, 0, 0, pin2=Spot("tds1", "m", "b"))
+    side = Arrow(120, 40, 0, 0, pin2=Spot("tds1", "b", "m"))
+    (drawings, _), = render(with_drawing(SLIDE, spots.tidy(Drawing((note, line, side)))))
+    segments = [((item[1].x * MM, item[1].y * MM), (item[2].x * MM, item[2].y * MM)) for d in drawings
+                if d.get("color") and near(d["color"], RED) for item in d["items"] if item[0] == "l"]
+    upright = [(s, e) for s, e in segments if abs(s[0] - e[0]) < 0.2 and max(s[1], e[1]) > 85]
+    assert upright, segments
+    top = min(min(s[1], e[1]) for s, e in upright)
+    shown = spots.spot_point(note, "m", "b")
+    level = [(s, e) for s, e in segments if abs(s[1] - e[1]) < 0.2 and max(s[0], e[0]) > 115]
+    assert level, segments
+    east = min(min(s[0], e[0]) for s, e in level)
+    print("TikZ south", top, "editor", shown, "TikZ east", east, "editor", spots.spot_point(note, "b", "m"))
+    assert abs(upright[0][0][0] - 60) < 0.3 and 40 < top < 46
+    assert abs(top - shown[1]) < 0.5 and abs(east - spots.spot_point(note, "b", "m")[0]) < 0.5

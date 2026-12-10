@@ -765,7 +765,9 @@ class Unknown:
 class TextNote:
     """Text on its own, centered on (x, y): written as "\\node[align=center] at (x,y) {Text};". Its color is the
     style's (the color menu's, like a line's); it breaks only at its line breaks. `rotate` turns it about its point
-    (rotate=..., degrees, counterclockwise as seen)."""
+    (rotate=..., degrees, counterclockwise as seen). Named (a line pinned to it), the node is named too and its
+    corners are its points: "\\node[align=center] (tds1) at (x,y) {Text} (tds1.north west) coordinate (tds1-a)
+    (tds1.south east) coordinate (tds1-b);", so a pinned line meets the text where TikZ sets it."""
 
     x: float
     y: float
@@ -777,10 +779,13 @@ class TextNote:
     text_spread: float | None = None  # line spacing (\linespread{1.5}), None: the font's own
     rotate: float = 0.0           # degrees about its point, counterclockwise as seen
     illustration: str | None = None  # the described picture it belongs to (tikzillustration's id), None: none
+    name: str | None = None       # "tds1" when a line is pinned to one of its points (model.Spot), else None
 
     def __post_init__(self) -> None:
         if not self.text.strip():
             raise ValueError("a text note needs text")
+        if self.name is not None and not SPOT_NAME_RE.match(self.name):
+            raise ValueError(f"not a shape name: {self.name!r}")
         _check_turn(self)
 
     @property
@@ -792,12 +797,15 @@ class TextNote:
 
     @property
     def box(self) -> tuple[float, float, float, float]:
-        """About where the text lies (mm), for picking it: half an em per character, 1.2 em per line, at its size."""
+        """About where its node lies (mm), for picking it and for the points lines pin to: 0.53 em per character, an em
+        for the first line and 1.2 em for each further one, at its size, with TikZ's inner sep (a third of an em) all
+        round (measured against LuaLaTeX: within about a millimeter for Fira Sans)."""
         size = next((pt for name, _, pt in TEXT_SIZES if name == self.text_size), 10.0)
         em = size * 25.4 / 72
         lines = [line.strip() for line in self.text.split("\\\\")]
-        width = max(2.0, max(len(line) for line in lines) * 0.5 * em)
-        height = len(lines) * 1.2 * em * (self.text_spread or 1.0)
+        pad = 2 * em / 3
+        width = max(2.0, max(len(line) for line in lines) * 0.53 * em) + pad
+        height = (em + (len(lines) - 1) * 1.2 * em) * (self.text_spread or 1.0) + pad
         return self.x - width / 2, self.y - height / 2, self.x + width / 2, self.y + height / 2
 
 
