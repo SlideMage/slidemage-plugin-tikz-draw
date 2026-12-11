@@ -150,3 +150,32 @@ def test_reveal_for_a_set_of_steps():
     assert Reveal(((1, 2), (4, None))).shows(5) and not Reveal(((1, 2), (4, None))).shows(3)
     with pytest.raises(ValueError):
         reveal_for(set(), 3)
+
+
+HES_LINE = (r"\deckrevealfinal[3]{\draw[{Stealth}-, line width=0.75pt, shorten <=0.2mm] let \p1 = (tdw3.south), "
+            r"\p2 = (153.5,52.5) in (\p1) -- (\x1,67.5) -- (153.5,67.5) -- (\p2);}")
+
+
+def test_a_line_with_a_comment_after_it_is_read_and_keeps_the_comment():
+    """Slide hes (user, 2026-12-11): a line with "% ends where it meets line 2" after it was an Unknown line, so the
+    editor could not move it. It is read as the line, written back as it was, and keeps its comment when it changes."""
+    commented = HES_LINE + "  % ends where it meets line 2"
+    arrow = read_line(commented)
+    assert isinstance(arrow, Arrow) and arrow == read_line(HES_LINE) and arrow.line == commented
+    assert write_line(arrow) == commented
+    moved = replace(arrow, x2=150)
+    assert write_line(moved).endswith(";}  % ends where it meets line 2") and "(150,52.5)" in write_line(moved)
+    assert read_line(write_line(moved)) == moved
+
+
+@pytest.mark.parametrize("line", [r"% \draw (20,30) rectangle (60,50);", "%", r"\draw (20,30) rectangle (60,50) % no ;"])
+def test_a_comment_line_or_a_shape_cut_by_its_comment_stays_unknown(line):
+    assert read_line(line) == Unknown(line)
+
+
+def test_an_escaped_percent_is_not_a_comment():
+    from tikz_draw.tikz_read import split_comment
+
+    assert split_comment(r"\node at (1,2) {50\,\%};") == (r"\node at (1,2) {50\,\%};", "")
+    assert split_comment(r"a \\% b") == (r"a \\", "% b")
+    assert split_comment(r"\draw (0,0) -- (1,1);" + "\t% note") == (r"\draw (0,0) -- (1,1);", "\t% note")
