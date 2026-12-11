@@ -5,7 +5,7 @@
 A body line is a shape when it is one of the writer's three forms (spaces, option order, units mm/cm/pt/bp/in, the
 "ellipse (a and b)" and "circle" spellings and a line's "to[bend left=30]" allowed), with or without \\deckrevealfinal[spec]{...}, \\deckreveal[spec]{...},
 \\visible<spec>{...} or \\deckonly<spec>[instructor]{...} around it (spec: steps and ranges, "1-2,4"). Any other line becomes an Unknown item, written back unchanged: the editor never
-loses what it does not understand. A coordinate with a unit is TikZ's own: y counts upwards then.
+loses what it does not understand. A comment after a shape's line is kept with the shape. A coordinate with a unit is TikZ's own: y counts upwards then.
 """
 from __future__ import annotations
 
@@ -661,10 +661,26 @@ def _reveal(text: str) -> tuple[Reveal | None, str] | None:
     return None, text
 
 
+# A comment's "%": one after an even number of backslashes (none, or "\\" a line break), not an escaped "\%".
+COMMENT_RE = re.compile(r"(?<!\\)(?:\\\\)*(%)")
+
+
+def split_comment(text: str) -> tuple[str, str]:
+    """(the line's code, its comment): "\\draw (0,0) -- (1,1);  % note" is ("\\draw (0,0) -- (1,1);", "  % note"),
+    the comment with the spaces before it; "" without one. An escaped "\\%" is not a comment."""
+    match = COMMENT_RE.search(text)
+    if match is None:
+        return text, ""
+    code = text[:match.start(1)].rstrip()
+    return code, text[len(code):]
+
+
 def read_line(line: str) -> Item:
-    """One body line (indentation ignored) as a shape, or as an Unknown line kept as written."""
+    """One body line (indentation ignored) as a shape, or as an Unknown line kept as written. A comment after the
+    shape is kept with it: the shape's line is the whole line (tikz_write.write_line keeps the comment)."""
     text = line.strip()
-    found = _reveal(text)
+    code = split_comment(text)[0]
+    found = _reveal(code) if code else None
     if found is None:
         return Unknown(text)
     reveal, command = found

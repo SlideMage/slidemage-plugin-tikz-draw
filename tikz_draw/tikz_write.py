@@ -325,10 +325,17 @@ def write_line(item: Item) -> str:
     """One line of the block's body (without indentation)."""
     if isinstance(item, Unknown):
         return item.text
+    comment = ""
     if item.line is not None:
-        from .tikz_read import read_line     # the reader and writer use each other only here
+        from .tikz_read import read_line, split_comment     # the reader and writer use each other only here
         if read_line(item.line) == item:
             return item.line
+        comment = split_comment(item.line)[1]               # a comment after the line stays after it
+    return _revealed(item) + comment
+
+
+def _revealed(item: Item) -> str:
+    """A shape's command, in its reveal when it has one."""
     command = draw_command(item)
     reveal = item.reveal
     if reveal is None:

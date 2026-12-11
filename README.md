@@ -189,6 +189,7 @@ block can point at it; the final position needs a second LaTeX run, which latexm
 
 The block takes no room on the slide. Coordinates are millimeters from the top-left corner, y pointing down. A line
 the plugin does not understand is kept as it is, and a line you edited is rewritten only when you change that shape.
+A comment after a shape's line (`... ;  % note`) is kept with it, also when the shape changes.
 A custom color gets a `\definecolor{tdraw-RRGGBB}{HTML}{RRGGBB}` line, kept while a shape uses it. If the opening
 of the block is changed beyond recognition, the plugin leaves the slide alone and says so.
 
