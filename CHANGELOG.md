@@ -1,5 +1,7 @@
 # TikZ drawing release history
 
+v0.9.5 (2026-12-11, a beta in the private repository): A line with a comment after it (`... ;  % note`) is read as the line it is, so it can be selected, moved and pinned in the drawing again (before, the comment made it a line the plugin kept but could not edit). The comment stays after the line, also when the line changes; an escaped `\%` is not a comment.
+
 v0.9.4 (2026-12-10, a beta in the private repository): A word pinned in a formula keeps its math font: TikZ sets a node's content as text, so a number in `$...$` (or `\(...\)`, `\[...\]`, `equation`, `align`, ...) is now wrapped as `\SMTikzword{tdw1}{$0.04$}`, unwrapped as it was, and the plugin's earlier wrappers in math get their `$...$` the next time the drawing changes the slide. Drawings on slides with pauses: with `\pause` or `\conditionalpause[...]` before the drawing, its block starts with `\onslide<1->`, so its shapes show on every step and in place (before, they showed only on the last step and were misplaced on the steps before it); each shape's own steps still apply, and a line pinned to a word after pauses shows from that word's step on.
 
 v0.9.3 (2026-12-10, a beta in the private repository): Right angles at the kinks: right-click a kinked line, whatever its number of kinks (a hand-written one too), and its segments run level and upright by turns, its ends where they were and each kink moved as little as it takes; a kink next to a pinned end is tied to it, so the right angle survives the word or shape moving.
