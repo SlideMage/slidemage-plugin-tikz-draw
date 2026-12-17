@@ -79,6 +79,66 @@ def test_cut_removes_and_paste_on_another_slide_drops_the_reveal(two_steps):
     elsewhere.close()
 
 
+class LockedClipboard:
+    """A clipboard another program holds open: it refuses new text and keeps what it had (Qt only logs a warning)."""
+
+    def __init__(self, held=""):
+        self.held = held
+
+    def setText(self, text):        # noqa: N802 (Qt's name)
+        pass
+
+    def text(self):
+        return self.held
+
+
+@pytest.fixture
+def locked(monkeypatch):
+    clipboard = LockedClipboard("words from another program")
+    monkeypatch.setattr("tikz_draw.overlay.QGuiApplication.clipboard", staticmethod(lambda: clipboard))
+    return clipboard
+
+
+def test_cut_keeps_the_shape_when_the_clipboard_is_locked(two_steps, locked, monkeypatch):
+    widget, host = two_steps
+    before, earlier = host.text, ("earlier copy", None)
+    monkeypatch.setattr(DrawOverlay, "copied", earlier)
+    widget.selected = 0
+    widget.setFocus()
+    QTest.keyClick(widget, Qt.Key.Key_X, CTRL)
+    assert host.text == before and widget.selected == 0 and DrawOverlay.copied == earlier
+    assert host.messages == ["The clipboard is in use by another program: nothing was cut. Try again in a moment."]
+
+
+def test_a_failed_copy_returns_false_and_keeps_the_last_copy(two_steps, locked, monkeypatch):
+    widget, host = two_steps
+    earlier = ("earlier copy", None)
+    monkeypatch.setattr(DrawOverlay, "copied", earlier)
+    widget.selected = 1
+    assert widget.copy_selected() is False and DrawOverlay.copied == earlier
+    assert host.messages == ["The clipboard is in use by another program: nothing was copied. Try again in a moment."]
+
+
+def test_a_locked_clipboard_that_already_holds_the_shape_still_counts_as_copied(two_steps, locked):
+    """Readback is the check: when the clipboard already holds exactly these lines, a cut loses nothing."""
+    widget, host = two_steps
+    widget.selected = 1
+    locked.held = ("\\definecolor{tdraw-3366CC}{HTML}{3366CC}\n"
+                   "\\draw[-{Kite}, tdraw-3366CC] (40,40) -- (60,40);")
+    widget.cut_selected()
+    assert [type(s).__name__ for _, s in drawing_of(host.text).shapes] == ["Rect"] and host.messages == []
+    assert DrawOverlay.copied[0] == locked.held
+
+
+def test_a_good_copy_is_never_reported_as_failed(two_steps):
+    """On the real platform clipboard (offscreen in the tests), where ownsClipboard() is False even after a good copy."""
+    widget, host = two_steps
+    widget.selected = 0
+    assert widget.copy_selected() and host.messages == []
+    widget.cut_selected()
+    assert [type(s).__name__ for _, s in drawing_of(host.text).shapes] == ["Arrow"] and host.messages == []
+
+
 def test_the_custom_color_comes_along_and_text_without_shapes_pastes_nothing(qapp):
     shapes, colors = read_clipboard("\\definecolor{tdraw-3366CC}{HTML}{3366cc}\n% note\n"
                                     "\\draw[tdraw-3366CC] (0,0) rectangle (5,5);\n\\node at (1,1) {A};")
