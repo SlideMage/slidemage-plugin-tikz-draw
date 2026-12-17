@@ -300,6 +300,40 @@ def test_a_rectangle_corner_and_an_ellipse_side_dragged_onto_words_are_pinned(qa
         widget.close()
 
 
+@pytest.mark.parametrize("shape, start", [(Rect(60, 40, 110, 70, text="Label"), (110, 70)),
+                                          (Ellipse(85, 55, 25, 15, text="Label"), (110, 55)),
+                                          (BlockArrow(60, 55, 110, 55, text="Label"), (110, 55)),
+                                          (Arrow(60, 55, 110, 55, text="Label"), (110, 55))])
+def test_a_shape_is_not_pinned_to_its_own_text(qapp, shape, start):
+    """The user's case: a shape made smaller until its edge meets its own text took that text for a word to pin to."""
+    text = with_drawing(TEXT, drawing_of(TEXT).adding(shape))
+    words = [word(text, "Label", 80)]
+    x0, y0, x1, y1 = (v * 25.4 / 72 for v in words[0].box)
+    widget, host = pinned_overlay(qapp, text, words)
+    try:
+        widget.selected = 0
+        drag(widget, px(*start), px(x1 + 1, y1 + 1))
+        assert "SMTikzword" not in host.text
+        after = drawing_of(host.text).items[0]
+        assert after != shape and after.text == "Label" and not any(getattr(after, "side_pins", ()) or getattr(after, "pins", ()))
+    finally:
+        widget.close()
+
+
+def test_of_two_shapes_with_the_same_text_only_the_other_s_can_be_pinned_to():
+    from tikz_draw.source_block import shape_span
+
+    one, two = Rect(10, 40, 40, 60, text="Label"), Rect(60, 40, 90, 60, text="Label")
+    text = with_drawing(TEXT, drawing_of(TEXT).adding(one).adding(two))
+    first, second = (shape_span(text, drawing_of(text), k) for k in (0, 1))
+    assert "(10,40)" in text[slice(*first)] and "(60,40)" in text[slice(*second)]
+    # The page is older than the drawing: the shape was moved, or its text changed, since.
+    now = drawing_of(text).with_item(1, Rect(61, 41, 90, 60, text="Label"))
+    assert shape_span(text, now, 1) == second
+    now = drawing_of(text).with_item(1, Rect(60, 40, 90, 60, text="Other"))
+    assert shape_span(text, now, 1) == second
+
+
 def test_a_block_arrow_end_dragged_onto_a_word_is_pinned(qapp):
     text = with_drawing(TEXT, drawing_of(TEXT).adding(BlockArrow(10, 60, 50, 60)))
     words = [word(text, "revenue", 20), word(text, "costs", 70)]
