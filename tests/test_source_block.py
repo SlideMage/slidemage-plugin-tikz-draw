@@ -96,6 +96,48 @@ def test_the_frame_line_with_options_a_long_title_and_its_indentation():
     assert at_the_end.startswith("\\begin{standardframe}{T}\n\t" + COMMENT) and at_the_end.endswith("}}\n")
 
 
+# The frame closes on the last line of a note.
+NOTE = SLIDE.replace("\tText.\n", "\tText.\n\t\\note{A question.\n\nAsk it first}")
+
+
+def test_a_frame_closed_on_the_line_of_its_last_content_gets_the_block_inside():
+    """Slide g96 (user, 2026-12-17): the block was written after the frame, so it was not on the slide."""
+    assert "Ask it first}\\end{standardframe}\n" in NOTE
+    text = with_drawing(NOTE, ONE)
+    assert "Ask it first}\n\t" + COMMENT + "\n" in text
+    assert text.endswith("\\end{tikzpicture}}\n\\end{standardframe}\n")
+    assert drawing_of(text) == ONE and with_drawing(text, ONE) == text
+    assert without_drawing(text) == NOTE.replace("first}\\end", "first}\n\\end")
+    one_line = with_drawing("\\begin{standardframe}{T}Text.\\end{standardframe}\n", ONE)
+    assert one_line.startswith("\\begin{standardframe}{T}Text.\n\t" + COMMENT)
+    assert one_line.endswith("}}\n\\end{standardframe}\n")
+
+
+def test_a_commented_out_end_does_not_close_the_frame():
+    for comment in ("\t% \\end{standardframe}\n", "\tMore. % old: \\end{standardframe}\n"):
+        slide = SLIDE.replace("\tText.\n", "\tText.\n" + comment)
+        text = with_drawing(slide, ONE)
+        assert comment + "\t" + COMMENT in text and without_drawing(text) == slide
+    escaped = SLIDE.replace("\tText.\n", "\tBy 5\\%")
+    assert with_drawing(escaped, ONE).endswith("}}\n\\end{standardframe}\n")
+
+
+def test_a_block_after_the_frame_moves_into_it_on_its_next_edit():
+    two = ONE.adding(Ellipse(95, 40, 15, 8))
+    for slide in (NOTE, SLIDE):
+        outside = slide + _block(with_drawing(SLIDE, ONE))
+        assert drawing_of(outside) == ONE
+        moved = with_drawing(outside, two)
+        assert moved == with_drawing(slide, two) and moved.count(COMMENT) == 1
+        assert without_drawing(outside) == slide
+
+
+def test_a_block_in_a_second_frame_stays_there():
+    text = SLIDE + with_drawing(SLIDE, ONE)
+    changed = with_drawing(text, ONE.adding(Ellipse(95, 40, 15, 8)))
+    assert changed.startswith(SLIDE) and changed.index(COMMENT) == text.index(COMMENT)
+
+
 def test_a_slide_without_a_frame_or_with_a_broken_block_is_refused():
     with pytest.raises(BlockError, match=NO_FRAME):
         with_drawing("\\titleframe{Hello}\n", ONE)
