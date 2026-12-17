@@ -224,8 +224,11 @@ their ids, combining shapes, keeping each one complete in itself).
 Run them against a SlideMage checkout (1.2 or later):
 
 ```
-PYTHONPATH=<SlideMage>/src:. QT_QPA_PLATFORM=offscreen python -m pytest -q
+PYTHONPATH=<SlideMage>/src:. python -m pytest -q
 ```
+
+`tests/conftest.py` runs Qt offscreen unless `QT_QPA_PLATFORM` is set, so the tests open no windows and leave the
+system's clipboard alone.
 
 - `test_geometry.py`, `test_write_read.py`, `test_source_block.py`: the pure parts.
 - `test_overlay.py`, `test_tips_layers.py`, `test_steps_clipboard.py`: the overlay with a stand-in host and synthetic
