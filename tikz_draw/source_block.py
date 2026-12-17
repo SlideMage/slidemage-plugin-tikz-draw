@@ -24,6 +24,7 @@ COMMENT_PREFIX = "% TikZ drawing"
 TOO_CHANGED = "This slide's drawing was changed by hand too much to edit here."
 NO_FRAME = "This slide has no frame environment to draw in."
 FRAME_RE = re.compile(r"^([ \t]*)\\begin\{(\w*frame)\}", re.MULTILINE)
+FRAME_MARK_RE = re.compile(r"\\(begin|end)\{\w*frame\}")
 WRAPPER = r"\s*\\vbox\s+to\s+0pt\s*\{\s*\\vss\s*"
 ILLUSTRATION_OPENING_RE = re.compile(WRAPPER + r"\\begin\{tikzillustration\}")
 ILLUSTRATION_ID_RE = re.compile(r"\\begin\{tikzillustration\}\s*(?:\[[^\]]*\])?\s*\{([^{}]*)\}")
@@ -195,21 +196,45 @@ def _content_indent(text: str, match: re.Match, after: int) -> str:
     return match.group(1) + "\t"
 
 
+def _commented(text: str, position: int) -> bool:
+    """Whether `position` is in a comment: an unescaped % comes before it on its line."""
+    return re.search(r"(?<!\\)%", text[text.rfind("\n", 0, position) + 1:position]) is not None
+
+
+def _closing(text: str, match: re.Match) -> int | None:
+    """Where the frame opened by `match` closes: the start of its \\end{...frame}'s line, or of the \\end itself when
+    something else comes before it on that line (`\\note{...}\\end{standardframe}`). None when it is missing."""
+    for end in re.finditer(r"\\end\{" + re.escape(match.group(2)) + r"\}", text):
+        if end.start() >= match.end() and not _commented(text, end.start()):
+            line = text.rfind("\n", 0, end.start()) + 1
+            return line if not text[line:end.start()].strip() else end.start()
+    return None
+
+
 def insert_point(text: str) -> tuple[int, str]:
-    """Where a new block goes: the start of the line that closes the frame (\\end{...frame}), so the drawing is
-    typeset last and lies on top of everything else on the slide; the text's end when that line is missing. Also
-    the frame's content indentation. BlockError without a frame."""
+    """Where a new block goes: just before what closes the frame (_closing), so the drawing is typeset last and lies
+    on top of everything else on the slide; the text's end when the frame is not closed. Also the frame's content
+    indentation. BlockError without a frame."""
     found = _frame(text)
     if found is None:
         raise BlockError(NO_FRAME)
     match, after = found
-    end = re.compile(r"^[ \t]*\\end\{" + re.escape(match.group(2)) + r"\}", re.MULTILINE).search(text, after)
-    return (end.start() if end is not None else len(text)), _content_indent(text, match, after)
+    closing = _closing(text, match)
+    position = closing if closing is not None else len(text)
+    return position, _content_indent(text[:position], match, after)
+
+
+def _in_frame(text: str, position: int) -> bool:
+    """Whether a frame is open at `position`."""
+    marks = [m.group(1) for m in FRAME_MARK_RE.finditer(text, 0, position) if not _commented(text, m.start())]
+    return marks.count("begin") > marks.count("end")
 
 
 def _at_frame_end(text: str, found: Found) -> bool:
     """Whether only blank lines and comments lie between the block and the line that closes its frame (or the
-    text's end)."""
+    text's end). Not for a block after the frame, where v1.0.0 put it when \\end{...frame} did not start its line."""
+    if not _in_frame(text, found.start):
+        return False
     for line in text[found.end:].split("\n"):
         stripped = line.strip()
         if not stripped or stripped.startswith("%"):
@@ -254,7 +279,7 @@ def with_drawing(text: str, drawing: Drawing) -> str:
     """`text` with `drawing` as the slide's drawing: its block rewritten (opening and closing as they were), inserted
     before the line that closes the frame when there is none, removed when the drawing is empty. A block elsewhere in
     the frame (earlier builds wrote it after the frame's opening line, where the slide's content covered it)
-    moves to the frame's end. Shapes in a described picture (illustrations.py) go into its tikzillustration, before
+    or after the frame (_at_frame_end) moves to the frame's end. Shapes in a described picture (illustrations.py) go into its tikzillustration, before
     the picture of the others. BlockError as find() and insert_point()."""
     found = find(text)
     empty = not drawing.items
