@@ -37,7 +37,7 @@ from .model import (DASHES, DASH_LABELS, LABEL_SIDE_LABELS, LINE_SPREADS, TEXT_S
                     BlockArrow, Drawing, Ellipse, Pin, Rect, Spot, Style, TextNote, is_shape, line_width, reveal_for, turn_angle, width_pt)
 from .text_dialog import TextDialog
 from .tips import tip_shape
-from .source_block import BlockError, drawing_of, with_drawing
+from .source_block import BlockError, drawing_of, shape_span, with_drawing
 from .tikz_read import DEFINECOLOR_RE, read_line
 from .tikz_write import CUSTOM_PREFIX, tex_to_text, text_to_tex, wrap_width, write_line, with_custom_color
 
@@ -950,10 +950,18 @@ class DrawOverlay(QWidget):
             return True
         return self.page.words is not None and self.page.rendered_text is not None
 
-    def word_at(self, x: float, y: float):
-        """The page word an arrow end at the point (mm) is pinned to: the one under it, else the nearest within
-        PIN_REACH_MM (an arrow's tip is usually dropped just below or beside its word), of those whose place in the
-        slide's text is known; None without one or on a SlideMage without page words."""
+    def _own_word(self, index: int):
+        """word -> whether it is part of the text (or label) of the shape at `index`, to which the shape itself is
+        never pinned."""
+        rendered = getattr(self.page, "rendered_text", None) if self.page is not None else None
+        span = shape_span(rendered, self.drawing, index) if rendered and index < len(self.drawing.items) else None
+        return lambda word: span is not None and span[0] <= word.source[0] and word.source[1] <= span[1]
+
+    def word_at(self, x: float, y: float, index: int):
+        """The page word an end or side of the shape at `index` dragged to the point (mm) is pinned to: the one
+        under it, else the nearest within PIN_REACH_MM (an arrow's tip is usually dropped just below or beside its
+        word), of those whose place in the slide's text is known and that are not the shape's own text; None without
+        one or on a SlideMage without page words."""
         words = getattr(self.page, "words", None) if self.page is not None else None
         if not words:
             find = getattr(self.context, "word_at", None)
@@ -961,7 +969,7 @@ class DrawOverlay(QWidget):
                 word = find(g.mm_to_pt(x), g.mm_to_pt(y)) if find is not None else None
             except Exception:
                 return None
-            return word if word is not None and word.source is not None else None
+            return word if word is not None and word.source is not None and not self._own_word(index)(word) else None
         px, py = g.mm_to_pt(x), g.mm_to_pt(y)
         reach = g.mm_to_pt(PIN_REACH_MM)
 
@@ -971,6 +979,9 @@ class DrawOverlay(QWidget):
 
         near = [(gap(w), w) for w in words if w.source is not None]
         near = [(d, w) for d, w in near if d <= reach]
+        if near:
+            own = self._own_word(index)
+            near = [(d, w) for d, w in near if not own(w)]
         return min(near, key=lambda pair: pair[0])[1] if near else None
 
     def pin_end(self, index: int, original, shape, handle: str, word, point: tuple[float, float]) -> bool:
@@ -2041,7 +2052,7 @@ class DrawOverlay(QWidget):
                     return index, g.drag_handle(shape, handle, *self.hover_spot[3])
             self.pin_waits = can_pin and pinning and not shift and not self.words_ready()
             if can_pin and pinning and not shift:
-                self.hover_word = self.word_at(x, y)
+                self.hover_word = self.word_at(x, y, index)
             if self.hover_word is not None:     # the end sits on the word's anchor nearest the pointer
                 box = tuple(g.pt_to_mm(v) for v in self.hover_word.box)
                 ax, ay = pins.anchor_point(box, pins.nearest_anchor(box, x, y))

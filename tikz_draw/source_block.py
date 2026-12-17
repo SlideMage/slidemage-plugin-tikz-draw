@@ -17,7 +17,7 @@ from dataclasses import dataclass, replace
 
 from .illustrations import ids, part
 from .model import Drawing
-from .tikz_read import Block, read_block, write_block
+from .tikz_read import Block, read_block, read_line, write_block
 from .tikz_write import new_block, new_illustration
 
 COMMENT_PREFIX = "% TikZ drawing"
@@ -109,6 +109,45 @@ def drawing_of(text: str) -> Drawing:
     """The slide's drawing; an empty one when it has no block. BlockError as find()."""
     found = find(text)
     return found.drawing if found is not None else Drawing()
+
+
+def item_spans(text: str) -> list[tuple[int, int] | None]:
+    """For each item of the slide's drawing, in order, the [start, end) of its line in `text`; None for one whose line
+    is not found (written on the line that opens the picture). BlockError as find()."""
+    found = find(text)
+    if found is None:
+        return []
+    lines, position = [], found.start
+    for raw in text[found.start:found.end].split("\n"):
+        lines.append((read_line(raw), (position, position + len(raw))))
+        position += len(raw) + 1
+    spans, after = [], 0
+    for item in found.drawing.items:
+        plain = replace(item, illustration=None)
+        at = next((k for k in range(after, len(lines)) if lines[k][0] == plain), None)
+        spans.append(lines[at][1] if at is not None else None)
+        after = at + 1 if at is not None else after
+    return spans
+
+
+def shape_span(rendered: str, drawing: Drawing, index: int) -> tuple[int, int] | None:
+    """Where the line of the shape at `index` of `drawing` (the slide's drawing now) is in `rendered`, the text the
+    page on show was typeset from, which may be older: the shape of the same kind and text there (the second of two
+    alike stays the second), else (its text was changed since) the one at the same index; None without one."""
+    try:
+        old, spans = drawing_of(rendered).items, item_spans(rendered)
+    except BlockError:
+        return None
+    shape = drawing.items[index]
+
+    def alike(item) -> bool:
+        return type(item) is type(shape) and getattr(item, "text", None) == getattr(shape, "text", None)
+
+    rank = sum(1 for item in drawing.items[:index] if alike(item))
+    same = [k for k, item in enumerate(old) if alike(item)]
+    if rank < len(same):
+        return spans[same[rank]]
+    return spans[index] if index < len(old) and type(old[index]) is type(shape) else None
 
 
 def _skip_arguments(text: str, position: int) -> int:
