@@ -1493,7 +1493,11 @@ class DrawOverlay(QWidget):
         self.commit(change)
 
     def copy_selected(self) -> bool:
-        """Put the selected shapes on the clipboard as their TikZ lines, in drawing order; False without one."""
+        """Put the selected shapes on the clipboard as their TikZ lines, in drawing order; False without one or when
+        the clipboard did not take them."""
+        return self._copy("copied")
+
+    def _copy(self, done: str) -> bool:
         indices = sorted(self.selection())
         if not indices:
             return False
@@ -1503,12 +1507,20 @@ class DrawOverlay(QWidget):
             if line not in lines or not line.startswith("\\definecolor"):
                 lines.append(line)
         text = "\n".join(lines)
-        QGuiApplication.clipboard().setText(text)
+        clipboard = QGuiApplication.clipboard()
+        clipboard.setText(text)
+        # A clipboard another program holds open (Windows) refuses the text and Qt only logs a warning. Reading it back
+        # tells: ownsClipboard() cannot, as it is False after a good copy on some platforms (offscreen).
+        if clipboard.text() != text:
+            self.host.show_message("The clipboard is in use by another program: nothing was " + done + ". "
+                                   "Try again in a moment.", error=True)
+            return False
         DrawOverlay.copied = (text, self.page.slide if self.page is not None else None)
         return True
 
     def cut_selected(self) -> None:
-        if self.editable() and self.copy_selected():
+        """Copy the selected shapes, then delete them; they stay when the copy failed."""
+        if self.editable() and self._copy("cut"):
             self.delete_selected()
 
     def paste(self) -> None:
