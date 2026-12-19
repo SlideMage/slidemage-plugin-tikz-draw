@@ -650,7 +650,7 @@ def _free_ends(shape) -> list:
 
 def _block_key(shape) -> tuple:
     return (shape.shaft, shape.head, shape.head_length, shape.style, shape.reveal, shape.pin1, shape.pin2, shape.name,
-            shape.illustration, *text_key(shape))
+            shape.illustration, shape.gaps, *text_key(shape))
 
 
 @dataclass(frozen=True)
@@ -658,7 +658,8 @@ class BlockArrow:
     """A broad arrow drawn as one outline that can be filled: a shaft `shaft` mm wide from (x1, y1) and a head
     `head` mm wide and `head_length` mm long whose point is (x2, y2). Written as a closed path of its seven corners;
     with an end pinned to a node (`pin1` the tail, `pin2` the point) as a "let" path that works them out from the
-    ends, whose pinned coordinates are only where the editor last showed them (not compared, not written)."""
+    ends, whose pinned coordinates are only where the editor last showed them (not compared, not written). With a
+    `gap` a pinned end stops that many mm short of its node, on the way to the other end."""
 
     x1: float = field(compare=False)
     y1: float = field(compare=False)
@@ -679,6 +680,11 @@ class BlockArrow:
     text_spread: float | None = None  # line spacing (\linespread{1.5}), None: the font's own
     name: str | None = None       # set while another shape's end is pinned to one of its points: "tds1"
     illustration: str | None = None  # the described picture it belongs to (tikzillustration's id), None: none
+    gap: float | None = None      # mm left free at a pinned end; None: not chosen yet, written as none
+
+    def __post_init__(self) -> None:
+        if self.gap is not None and self.gap < 0:
+            raise ValueError(f"a gap cannot be negative: {self.gap!r}")
 
     def __eq__(self, other) -> bool:
         """Equal when written alike: a pinned end's coordinates do not count, a free end's do."""
@@ -694,19 +700,36 @@ class BlockArrow:
         return self.pin1, self.pin2
 
     @property
+    def gaps(self) -> tuple[float, float]:
+        """The gap (mm) at the tail and at the point: the arrow's gap at a pinned end, none at a free one."""
+        gap = self.gap or 0.0
+        return (gap if self.pin1 is not None else 0.0), (gap if self.pin2 is not None else 0.0)
+
+    @property
+    def ends(self) -> tuple[float, float, float, float]:
+        """(x1, y1, x2, y2) of the arrow as drawn, its gaps taken off."""
+        (start, end), dx, dy = self.gaps, self.x2 - self.x1, self.y2 - self.y1
+        length = math.hypot(dx, dy)
+        if not length or not (start or end):
+            return self.x1, self.y1, self.x2, self.y2
+        ux, uy = dx / length, dy / length
+        return self.x1 + ux * start, self.y1 + uy * start, self.x2 - ux * end, self.y2 - uy * end
+
+    @property
     def corners(self) -> list[tuple[float, float]]:
         """The outline's seven corners (mm): from the shaft's end on the left of the direction of travel, round by
         the head's point, back to the shaft's end on the right. A head longer than the arrow takes all of it."""
-        dx, dy = self.x2 - self.x1, self.y2 - self.y1
+        x1, y1, x2, y2 = self.ends
+        dx, dy = x2 - x1, y2 - y1
         length = math.hypot(dx, dy)
         ux, uy = (dx / length, dy / length) if length else (1.0, 0.0)
         nx, ny = uy, -ux                                    # the left side (y grows downwards)
         neck = max(0.0, length - self.head_length)
-        bx, by = self.x1 + ux * neck, self.y1 + uy * neck   # where shaft meets head
+        bx, by = x1 + ux * neck, y1 + uy * neck   # where shaft meets head
         s, h = self.shaft / 2, self.head / 2
-        return [(self.x1 + nx * s, self.y1 + ny * s), (bx + nx * s, by + ny * s), (bx + nx * h, by + ny * h),
-                (self.x2, self.y2), (bx - nx * h, by - ny * h), (bx - nx * s, by - ny * s),
-                (self.x1 - nx * s, self.y1 - ny * s)]
+        return [(x1 + nx * s, y1 + ny * s), (bx + nx * s, by + ny * s), (bx + nx * h, by + ny * h),
+                (x2, y2), (bx - nx * h, by - ny * h), (bx - nx * s, by - ny * s),
+                (x1 - nx * s, y1 - ny * s)]
 
     @property
     def box(self) -> tuple[float, float, float, float]:
