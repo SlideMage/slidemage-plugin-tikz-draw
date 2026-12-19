@@ -20,6 +20,10 @@ has its word; dragging it off the word, or moving the whole arrow, unpins it. Th
 and on; Ctrl held while dragging does the opposite of the button for that drag (places an end freely while pinning
 is on, pins it while pinning is off), and Shift (45 degree steps) never pins (user, 2026-12-06). This needs the page's words (PreviewToolContext.word_at, SlideMage 1.2.2-beta.2);
 without them ends are never pinned.
+
+Images are pinned to as other shapes are: while an end or a box's handle is dragged, the corners, side middles and center
+of the page's images show as rings, and dropping near one pins it there; dropped elsewhere in an image it stays free, to
+point at a part of it (PreviewPage.images, SlideMage 1.3.7; without them images are not offered).
 """
 from __future__ import annotations
 
@@ -33,7 +37,7 @@ from PySide6.QtWidgets import (QColorDialog, QDialog, QFrame, QGridLayout, QHBox
                                QVBoxLayout, QWidget, QWidgetAction)
 
 from . import geometry as g, illustrations, pins, spots
-from .model import (DASHES, DASH_LABELS, LABEL_SIDE_LABELS, LINE_SPREADS, TEXT_SIZES, dash_pattern, DEFAULT_COLOR, DEFAULT_THICKNESS, NEW_THICKNESS, FILLED, MENU_THICKNESSES, ROUNDED, TIP_LABELS, TIPS, Arrow,
+from .model import (ANCHORS, DASHES, DASH_LABELS, LABEL_SIDE_LABELS, LINE_SPREADS, TEXT_SIZES, dash_pattern, DEFAULT_COLOR, DEFAULT_THICKNESS, NEW_THICKNESS, FILLED, MENU_THICKNESSES, ROUNDED, TIP_LABELS, TIPS, Arrow,
                     BlockArrow, Drawing, Ellipse, Pin, Rect, Spot, Style, TextNote, is_shape, line_width, reveal_for, turn_angle, width_pt)
 from .text_dialog import TextDialog
 from .tips import tip_shape
@@ -66,7 +70,7 @@ KINDS = {"rect": Rect, "ellipse": Ellipse, "diamond": Rect, "triangle": Rect, "l
          "text": TextNote}
 TRANSPARENCIES = (0, 25, 50, 75)    # the fill menu's transparencies, in per cent
 ROUNDINGS = (1.0, 2.0, 3.0, 5.0)
-WORD_GAP_MM = 1.0                   # the gap a line gets at an end pinned to a word, until one is chosen (user, 2026-12-09)
+WORD_GAP_MM = 1.0                   # the gap a line gets at an end pinned to a word or image, until one is chosen (user, 2026-12-09)
 GAPS = (0.5, 1.0, 2.0, 3.0)         # the gap menu's, in mm    # the corner menu's radii, in mm
 NO_TIPS = ("none", "none")      # a new line's tips (start, end)
 PASTE_OFFSET_MM = 5.0           # a shape pasted where its copy already lies moves this far right and down
@@ -81,14 +85,14 @@ HANDLE_PX = 7       # a handle's side
 PIN_DOT_PX = 5      # a pinned end's dot
 TEXTED = (Rect, Ellipse, BlockArrow, Arrow, TextNote)    # the shapes that can hold text (a line: a label)
 TEXT_PT = 10        # the preview's text size until the render shows the real one
-SPOT_REACH_MM = 2.5  # a dragged line end this near a point of another shape is pinned to it
+SPOT_REACH_MM = 2.5  # a dragged line end this near a point of another shape or of an image is pinned to it
 SPOT_PX = 4         # the ring marking a point of a shape an end can be pinned to
-PIN_WAIT_TIP = "Pinning to words works once the slide has rendered"
+PIN_WAIT_TIP = "Pinning works once the slide has rendered"
 PIN_REACH_MM = 3.0  # an arrow end dropped this near a word is pinned to it
-PIN_TIP = ("Pinning to words is on (P): a line's end dropped on a word follows it. Hold Ctrl while dragging to place "
-           "an end freely")
-PIN_OFF_TIP = ("Pinning to words is off (P): line ends are placed freely. Hold Ctrl while dragging to pin an end to a "
-               "word")
+PIN_TIP = ("Pinning is on (P): a line's end dropped on a word, or on a ring of an image or shape, follows it. Hold Ctrl "
+           "while dragging to place an end freely")
+PIN_OFF_TIP = ("Pinning is off (P): line ends are placed freely. Hold Ctrl while dragging to pin an end to a word, an "
+               "image or a shape")
 CLICK_MM = 1.0      # a drag shorter than this is a click: a shape of the default size
 CLICK_PX = 4        # a select or handle drag shorter than this (pixels) is a click: nothing moves
 GUIDE_COLOR = "#e0389a"     # alignment guides while dragging: a magenta that stands out from the slide
@@ -444,6 +448,7 @@ class DrawOverlay(QWidget):
         self.drag: tuple | None = None          # (what, ...) while the mouse button is down
         self.preview = None                     # (index or None, shape) while dragging
         self.hover_word = None                  # the page word under a dragged arrow end (PageWord), to pin it to
+        self.hover_image = None                 # the image point a dragged end would be pinned to (image_at)
         self.pin_waits = False                  # a dragged end could be pinned, but the page's words are not in yet
         self.hover_spot = None                  # (index, x code, y code, (x, y)): the shape point under a dragged end
         self.spot_targets: list = []            # [(x, y)] the shape points a dragged end can be pinned to
@@ -948,6 +953,8 @@ class DrawOverlay(QWidget):
             return False
         if not hasattr(self.page, "words"):
             return True
+        if hasattr(self.page, "images") and self.page.images is None:
+            return False
         return self.page.words is not None and self.page.rendered_text is not None
 
     def _own_word(self, index: int):
@@ -984,21 +991,52 @@ class DrawOverlay(QWidget):
             near = [(d, w) for d, w in near if not own(w)]
         return min(near, key=lambda pair: pair[0])[1] if near else None
 
-    def pin_end(self, index: int, original, shape, handle: str, word, point: tuple[float, float]) -> bool:
+    def image_at(self, x: float, y: float, index: int):
+        """The point of a page image nearest (x, y) mm within SPOT_REACH_MM that an end or side of the shape at `index`
+        can be pinned to: (image, anchor, (x, y)); None without one, or where the pointer is on a word (a caption under
+        an image). Only images whose command is known. Adds all such points to spot_targets for painting."""
+        images = [i for i in getattr(self.page, "images", None) or () if i.source is not None]
+        if not images:
+            return None
+        own, near = self._own_word(index), []
+        for image in images:
+            if own(image):
+                continue
+            box = tuple(g.pt_to_mm(v) for v in image.box)
+            for anchor in ANCHORS:
+                point = pins.anchor_point(box, anchor)
+                self.spot_targets.append(point)
+                distance = math.hypot(point[0] - x, point[1] - y)
+                if distance <= SPOT_REACH_MM:
+                    near.append((distance, (image, anchor, point)))
+        px, py = g.mm_to_pt(x), g.mm_to_pt(y)
+        if not near or any(w.source is not None and w.box[0] <= px <= w.box[2] and w.box[1] <= py <= w.box[3]
+                           for w in getattr(self.page, "words", None) or ()):
+            return None
+        return min(near, key=lambda pair: pair[0])[1]
+
+    def pin_end(self, index: int, original, shape, handle: str, word, point: tuple[float, float],
+                image_anchor: str | None = None) -> bool:
         """Commit `shape` (the arrow at `index` with its `handle` end dragged) with that end pinned to the page word
         `word`: the word is wrapped in \\SMTikzword (or the wrapper it is in reused), the end is the node at the
-        anchor nearest `point` (mm), and an arrow without reveal steps shows from the word's first step on."""
+        anchor nearest `point` (mm), and an arrow without reveal steps shows from the word's first step on. With
+        `image_anchor`, `word` is an image of the page, its node is named (pins.name_image) and that is the anchor."""
         rendered = self.page.rendered_text or ""
         box_mm = tuple(g.pt_to_mm(v) for v in word.box)
-        anchor = pins.nearest_anchor(box_mm, *point)
+        anchor = image_anchor or pins.nearest_anchor(box_mm, *point)
         chosen: dict = {}
 
         def text_change(text: str) -> str:
             span = pins.same_place(rendered, text, *word.source)
             if span is None:
-                raise ValueError(f"\"{word.text}\" is no longer in the slide's text; render the slide first.")
+                raise ValueError(f"\"{word.path if image_anchor else word.text}\" is no longer in the slide's text; render the slide first.")
             wrapper = pins.wrapper_at(text, *span)
-            if wrapper is None:
+            if image_anchor is not None:
+                chosen["name"], chosen["position"] = pins.image_node(text, *span), span[0]
+                if chosen["name"] is None:
+                    chosen["name"] = pins.new_name(text)
+                    text = pins.name_image(text, *span, chosen["name"])
+            elif wrapper is None:
                 chosen["name"] = pins.new_name(text)
                 text = pins.wrap(text, span[0], span[1], chosen["name"])
                 chosen["position"] = span[0]
@@ -1019,9 +1057,10 @@ class DrawOverlay(QWidget):
             else:
                 pinned = g.tied(replace(shape, x1=x, y1=y, pin1=pin) if handle == "start"
                                 else replace(shape, x2=x, y2=y, pin2=pin))
-                # A line's first pin to a word leaves a little room between line and word. A line pinned already
-                # keeps what it has: its gap is in its TikZ, none written means none chosen.
-                if isinstance(pinned, Arrow) and not pinned.gap and shape.pin1 is None and shape.pin2 is None:
+                # A line's first pin to a word leaves a little room between line and word, as a line's or block arrow's
+                # to an image does. One pinned already keeps what it has: its gap is in its TikZ, none written means
+                # none chosen.
+                if (isinstance(pinned, Arrow) or image_anchor is not None) and not pinned.gap and shape.pin1 is None and shape.pin2 is None:
                     pinned = replace(pinned, gap=WORD_GAP_MM)
             pinned = replace(pinned, reveal=pins.inherited_reveal(pinned.reveal, chosen["step"]))
             return drawing.with_item(index, pinned)
@@ -1130,7 +1169,7 @@ class DrawOverlay(QWidget):
         """Drop a drag in progress and everything painted for it, changing nothing."""
         self.drag = self.preview = self.band = None
         self.group_preview, self.guides, self.spot_targets = {}, [], []
-        self.hover_word = self.hover_spot = self.pointer = None
+        self.hover_word = self.hover_spot = self.hover_image = self.pointer = None
         self.pin_waits = False
 
     def reload(self) -> None:
@@ -1155,7 +1194,8 @@ class DrawOverlay(QWidget):
             self.pin_boxes = {}
             self._pins_slide = self.page.slide if self.page is not None else None
         if self.page is not None:
-            found = pins.boxes(self.page.rendered_text, getattr(self.page, "words", None))
+            found = pins.boxes(self.page.rendered_text, getattr(self.page, "words", None),
+                               getattr(self.page, "images", None))
             self.pin_boxes.update({name: tuple(g.pt_to_mm(v) for v in box) for name, box in found.items()})
         if self.selected is not None and self.selected_shape() is None:
             self.selected = None
@@ -1758,39 +1798,43 @@ class DrawOverlay(QWidget):
             sub = self.kink_round_menu()
             sub.setTitle("Kink rounding")
             menu.addMenu(sub)
+        self._gap_action(menu, shape)
+        if shape.bend or shape.kinks:
+            menu.addAction("Straighten", self.straighten).setToolTip("Make the bent or kinked line straight again")
+
+    def _gap_action(self, menu: QMenu, shape) -> None:
+        """The right-click entry for the gap at a line's or block arrow's pinned ends, when it has one."""
         if shape.pin1 is not None or shape.pin2 is not None:
             sub = self.gap_menu()
             sub.setTitle("Gap at pinned ends")
             menu.addMenu(sub)
-        if shape.bend or shape.kinks:
-            menu.addAction("Straighten", self.straighten).setToolTip("Make the bent or kinked line straight again")
 
     def set_gap(self, gap: float) -> None:
-        """Leave `gap` mm between the selected lines and what their pinned ends are pinned to (0: none)."""
-        self._restyle(lambda shape: replace(shape, gap=gap) if isinstance(shape, Arrow) else shape)
+        """Leave `gap` mm between the selected lines and block arrows and what their pinned ends are pinned to (0: none)."""
+        self._restyle(lambda shape: replace(shape, gap=gap) if isinstance(shape, (Arrow, BlockArrow)) else shape)
 
     def gap_menu(self) -> QMenu:
-        """The gap at the selected line's pinned ends: none, a few sizes, Other… for any."""
+        """The gap at the selected line's or block arrow's pinned ends: none, a few sizes, Other… for any."""
         menu = self._menu()
         shape = self.selected_shape()
-        current = (shape.gap or 0.0) if isinstance(shape, Arrow) else 0.0
+        current = (shape.gap or 0.0) if isinstance(shape, (Arrow, BlockArrow)) else 0.0
         choices = sorted(set(GAPS) | ({current} if current else set()))
         action = menu.addAction("None", lambda: self.set_gap(0.0))
         action.setCheckable(True)
         action.setChecked(not current)
-        action.setToolTip("The line touches the word or shape it is pinned to")
+        action.setToolTip("It touches the word, image or shape it is pinned to")
         for gap in choices:
             action = menu.addAction(f"{gap:g} mm", lambda gap=gap: self.set_gap(gap))
             action.setCheckable(True)
             action.setChecked(gap == current)
-            action.setToolTip(f"The line stops {gap:g} mm short of what it is pinned to (shorten in TikZ)")
+            action.setToolTip(f"It stops {gap:g} mm short of what it is pinned to")
         menu.addSeparator()
         menu.addAction("Other…", self._other_gap).setToolTip("Any gap, in mm")
         return menu
 
     def _other_gap(self) -> None:
         shape = self.selected_shape()
-        current = (shape.gap or 0.0) if isinstance(shape, Arrow) else WORD_GAP_MM
+        current = (shape.gap or 0.0) if isinstance(shape, (Arrow, BlockArrow)) else WORD_GAP_MM
         gap, ok = QInputDialog.getDouble(self, "Gap at pinned ends", "Gap in mm:", current, 0.0, 20.0, 1)
         if ok:
             self.set_gap(round(gap, 1))
@@ -1843,6 +1887,8 @@ class DrawOverlay(QWidget):
                 menu.addMenu(sub)
             if isinstance(shape, Arrow):
                 self._kink_actions(menu, shape)
+            if isinstance(shape, BlockArrow):
+                self._gap_action(menu, shape)
             if isinstance(shape, (Rect, Ellipse, TextNote)):
                 sub = self.rotate_menu()
                 sub.setTitle("Rotate")
@@ -2038,7 +2084,7 @@ class DrawOverlay(QWidget):
         what = self.drag[0]
         if what in ("handle", "move") and self.press is not None and self._is_click(x, y):
             # A click selects: the shape stays as it is (a click on a pinned line or its end must not unpin it).
-            self.hover_word = self.hover_spot = None
+            self.hover_word = self.hover_spot = self.hover_image = None
             self.spot_targets = []
             return self.drag[1], self.drag[-1]
         if what == "create":
@@ -2057,13 +2103,16 @@ class DrawOverlay(QWidget):
             pinning = DrawOverlay.pin_words != ctrl         # Ctrl does the opposite of the pin button
             can_pin = ((isinstance(shape, (Arrow, BlockArrow)) and handle in ("start", "end"))
                        or word_pinnable(shape))
-            self.hover_spot, self.spot_targets = None, []
+            self.hover_spot, self.hover_image, self.spot_targets = None, None, []
             if pinning and not shift and isinstance(shape, (Arrow, BlockArrow)) and handle in ("start", "end"):
                 self.hover_spot = self.spot_at(index, x, y)
                 if self.hover_spot is not None:     # the end sits on the other shape's point
                     return index, g.drag_handle(shape, handle, *self.hover_spot[3])
             self.pin_waits = can_pin and pinning and not shift and not self.words_ready()
             if can_pin and pinning and not shift:
+                self.hover_image = self.image_at(x, y, index)
+                if self.hover_image is not None:    # the end sits on the image's point
+                    return index, g.drag_handle(shape, handle, *self.hover_image[2])
                 self.hover_word = self.word_at(x, y, index)
             if self.hover_word is not None:     # the end sits on the word's anchor nearest the pointer
                 box = tuple(g.pt_to_mm(v) for v in self.hover_word.box)
@@ -2252,6 +2301,7 @@ class DrawOverlay(QWidget):
         result, drag = self._dragged(event), self.drag
         word, self.hover_word = self.hover_word, None
         spot, self.hover_spot, self.spot_targets = self.hover_spot, None, []
+        image, self.hover_image = self.hover_image, None
         self.pin_waits, self.pointer = False, None
         self.drag = self.preview = None
         if result is None:
@@ -2260,6 +2310,10 @@ class DrawOverlay(QWidget):
         index, shape = result
         if spot is not None and drag[0] == "handle" and index < len(self.drawing.items):
             self.pin_to_spot(index, drag[-1], shape, drag[2], spot)
+            self.update()
+            return
+        if image is not None and drag[0] == "handle" and index < len(self.drawing.items):
+            self.pin_end(index, drag[-1], shape, drag[2], image[0], image[2], image[1])
             self.update()
             return
         if word is not None and drag[0] == "handle" and index < len(self.drawing.items):
@@ -2644,16 +2698,17 @@ class DrawOverlay(QWidget):
         painter.restore()
 
     def _paint_spots(self, painter: QPainter, page: g.PageMap) -> None:
-        """The points of other shapes a dragged end can be pinned to: small rings, the one it would be pinned to
-        filled."""
+        """The points of other shapes and of images a dragged end can be pinned to: small rings, the one it would be
+        pinned to filled."""
         color = QColor(self.host.theme().selection)
         painter.setPen(QPen(color, 1.2))
         painter.setBrush(Qt.BrushStyle.NoBrush)
         for point in self.spot_targets:
             painter.drawEllipse(QPointF(*page.to_px(*point)), SPOT_PX, SPOT_PX)
-        if self.hover_spot is not None:
+        chosen = self.hover_spot[3] if self.hover_spot is not None else self.hover_image[2] if self.hover_image else None
+        if chosen is not None:
             painter.setBrush(color)
-            painter.drawEllipse(QPointF(*page.to_px(*self.hover_spot[3])), SPOT_PX + 1, SPOT_PX + 1)
+            painter.drawEllipse(QPointF(*page.to_px(*chosen)), SPOT_PX + 1, SPOT_PX + 1)
 
     def _paint_hint(self, painter: QPainter, at: QPointF, text: str) -> None:
         """A small note beside the pointer."""

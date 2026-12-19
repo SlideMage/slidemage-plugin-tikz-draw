@@ -604,3 +604,51 @@ def test_a_number_pinned_in_a_formula_keeps_its_math_font(render):
     spans, = render(with_drawing(text, Drawing((Arrow(60, 90, 0, 0, pin2=Pin("tdw1", "south")),))), spans=True)
     fonts = {s["text"].strip(): s["font"] for s in spans if s["text"].strip() in ("7", "8")}
     assert set(fonts) == {"7", "8"} and fonts["7"] == fonts["8"], fonts
+
+
+def test_shapes_pinned_to_images_meet_them_however_the_slide_places_them(render):
+    """An \\includegraphics in the text and one in a node of another picture (placed relative to a node before it, as on
+    the slide this was asked for), a \\cornerfigure and a \\fitfigure: naming their nodes moves nothing on the page, and
+    a block arrow pinned to each stops its gap short of the image."""
+    from tikz_draw import pins
+    from tikz_draw.model import BlockArrow, Pin
+
+    for name, size in (("zz-a.png", (300, 200)), ("zz-b.png", (200, 200)), ("zz-c.png", (100, 200)),
+                       ("zz-d.png", (400, 200))):
+        pixmap = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, *size), False)
+        pixmap.clear_with(120)
+        pixmap.save(render.ctx.root / "media" / name)
+    commands = ["\\includegraphics[height=12mm]{media/zz-a.png}", "\\includegraphics[height=12mm]{media/zz-b.png}",
+                "\\cornerfigure[corner=ne, width=15mm]{media/zz-c.png}", "\\fitfigure[top=here]{media/zz-d.png}"]
+    plain = ("\\setSlideVersion{1-0-0}\n\\begin{standardframe}{Title}\n\tText " + commands[0] + " more text.\n\n"
+             "\t\\begin{tikzpicture}\n\t\t\\node[inner sep=0pt] (one) {One};\n"
+             "\t\t\\node[inner sep=0pt, right=1.1cm of one] (two) {" + commands[1] + "};\n\t\\end{tikzpicture}\n\n\t"
+             + commands[2] + "\n\t" + commands[3] + "\n\\end{standardframe}\n")
+    named = plain
+    for k, command in enumerate(commands, 1):
+        at = named.index(command)
+        named = pins.name_image(named, at, at + len(command), f"tdw{k}")
+    free = [(60, 25), (80, 40), (90, 45), (15, 85)]
+    red = Style(fill="c_custom_red", thickness="line width=0pt")
+    arrows = [BlockArrow(*at, 0, 0, 1, 3, 2, red, pin2=Pin(f"tdw{k}", "west"), gap=2) for k, at in enumerate(free, 1)]
+
+    def boxes(text):
+        render(text)
+        pdf = preview_target.render_text(preview_target.for_path(render.ctx, render.ctx.slides_dir / "zz1-EN-Draw-current.tex"),
+                                         text, "instructor", "EN", log=lambda _: None, all_steps=True)
+        with pymupdf.open(pdf) as doc:
+            images = {(i["width"], i["height"]): [v * MM for v in i["bbox"]] for i in doc[-1].get_image_info()}
+            tips = [[p for item in d["items"] if item[0] == "l" for p in item[1:]] for d in doc[-1].get_drawings()
+                    if d.get("fill") and near(d["fill"], RED)]
+        return [images[size] for size in ((300, 200), (200, 200), (100, 200), (400, 200))], tips
+
+    before, _ = boxes(plain)
+    after, outlines = boxes(with_drawing(named, Drawing(tuple(arrows))))
+    for a, b in zip(before, after):
+        assert b == pytest.approx(a, abs=0.15)
+    assert len(outlines) == 4
+    for at, box, outline in zip(free, after, outlines):
+        west = (box[0], (box[1] + box[3]) / 2)
+        length = math.hypot(west[0] - at[0], west[1] - at[1])
+        tip = [w + (a - w) * 2 / length for w, a in zip(west, at)]
+        assert min(math.hypot(p.x * MM - tip[0], p.y * MM - tip[1]) for p in outline) < 0.3

@@ -26,7 +26,10 @@ LET_ELLIPSE_RE = re.compile(r"let\s*\\p1\s*=\s*(\([^()]*\))\s*,\s*\\p2\s*=\s*(\(
                             r"\(\$\(\\p1\)!0?\.5!\(\\p2\)\$\)\s*ellipse\s*\[\s*x radius\s*=\s*"
                             r"\{abs\(\\x2-\\x1\)/2\}\s*,\s*y radius\s*=\s*\{abs\(\\y2-\\y1\)/2\}\s*\]\s*\Z")
 # The block arrow tikz_write writes for one with an end on a node (its corners: tikz_write.block_corners).
-LET_BLOCK_RE = re.compile(r"let\s*\\p1\s*=\s*(\((?:[^()]|\([^()]*\))*\))\s*,\s*\\p2\s*=\s*(\((?:[^()]|\([^()]*\))*\))\s*,\s*"
+# An end with a gap: "($ (tdw1.east) !1mm! (tdw2.west) $)", the gap's length along the way to the other end.
+_INNER = r"\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)"
+GAP_END_RE = re.compile(rf"\(\$\s*({_INNER})\s*!\s*({NUMBER})mm\s*!\s*({_INNER})\s*\$\)\Z")
+LET_BLOCK_RE = re.compile(rf"let\s*\\p1\s*=\s*({_INNER})\s*,\s*\\p2\s*=\s*({_INNER})\s*,\s*"
                           r"\\n1\s*=\s*\{atan2\(\\y2-\\y1,\\x2-\\x1\)\}\s*,\s*"
                           rf"\\n2\s*=\s*\{{min\(({NUMBER})mm,veclen\(\\x2-\\x1,\\y2-\\y1\)\)\}}\s*in\s*(.*)\Z")
 BLOCK_HALF_RE = re.compile(rf"\(\\n1\+90:({NUMBER})mm\)")
@@ -461,6 +464,23 @@ def _with_gap(arrow: Arrow) -> Arrow:
     return replace(arrow, style=replace(arrow.style, extra=tuple(rest)), gap=next(iter(found.values())))
 
 
+def _without_gaps(first: str, second: str) -> tuple[tuple, tuple, float | None] | None:
+    """(tail, point, gap) of a block arrow's ends as tikz_write.draw_command writes them, each pinned one a gap short of
+    its node; the ends as _end reads them. None when they are no ends, or their gaps not such ones."""
+    gapped = [GAP_END_RE.match(text) for text in (first, second)]
+    bases = [m.group(1) if m else text for m, text in zip(gapped, (first, second))]
+    ends = [_end(base) for base in bases]
+    if None in ends:
+        return None
+    gaps = {float(m.group(2)) if m else 0.0 for m, end in zip(gapped, ends) if end[2] is not None}
+    if not any(gapped):
+        return ends[0], ends[1], None
+    if len(gaps) != 1 or any(m and (end[2] is None or _squeezed(m.group(3)) != _squeezed(other))
+                             for m, end, other in zip(gapped, ends, reversed(bases))):
+        return None
+    return ends[0], ends[1], gaps.pop()
+
+
 def _chain(body: str) -> list[str]:
     """The pieces of a path between its "--" connectors outside any bracket or brace, stripped."""
     pieces, depth, current, k = [], 0, [], 0
@@ -570,15 +590,18 @@ def _unnamed_shape(opts: list[str], path: str, reveal: Reveal | None, line: str)
         return None
     style = found[0]
     if match := LET_BLOCK_RE.match(path):
-        first, second = _end(match.group(1)), _end(match.group(2))
+        found = _without_gaps(match.group(1), match.group(2))
+        if found is None:
+            return None
+        first, second, gap = found
         halves = BLOCK_HALF_RE.findall(match.group(4))
-        if first is None or second is None or len(halves) != 3:
+        if len(halves) != 3:
             return None
         shaft, head = 2 * float(halves[0]), 2 * float(halves[2])
         if re.sub(r"\s+", "", match.group(4)) != re.sub(r"\s+", "", block_corners(shaft, head)):
             return None
         return BlockArrow(first[0], first[1], second[0], second[1], shaft, head, float(match.group(3)), style, reveal,
-                          line, pin1=first[2], pin2=second[2])
+                          line, pin1=first[2], pin2=second[2], gap=gap)
     if (found := _outline(path)) is not None:
         return Rect(*found[:4], style, reveal, line, outline=found[4])
     if match := POLYGON_RE.match(path):

@@ -169,7 +169,8 @@ def wrap_width(item: Item) -> float:
     elif isinstance(item, Ellipse):
         width = 2 * item.rx * 0.7 - 2 * TEXT_MARGIN_MM          # the widest box inside the ellipse, about
     else:
-        length = ((item.x2 - item.x1) ** 2 + (item.y2 - item.y1) ** 2) ** 0.5
+        x1, y1, x2, y2 = item.ends
+        length = ((x2 - x1) ** 2 + (y2 - y1) ** 2) ** 0.5
         width = length - item.head_length - 2 * TEXT_MARGIN_MM
     return round(max(MIN_TEXT_WIDTH_MM, width), 1)
 
@@ -310,6 +311,9 @@ def draw_command(item: Item) -> str:
     elif isinstance(item, BlockArrow) and (item.pin1 or item.pin2):
         first = item.pin1.ref() if item.pin1 else f"({fmt(item.x1)},{fmt(item.y1)})"
         second = item.pin2.ref() if item.pin2 else f"({fmt(item.x2)},{fmt(item.y2)})"
+        start, end = item.gaps              # each end that far along the way to the other one (calc)
+        first, second = (f"($ {first} !{fmt(start)}mm! {second} $)" if start else first,
+                         f"($ {second} !{fmt(end)}mm! {first} $)" if end else second)
         path = block_between(first, second, item.shaft, item.head, item.head_length,
                              f"(\\p1){a} (\\p2){b} " if a else "") + text_tail(item, "(\\p1)", "(\\p2)")
     elif isinstance(item, BlockArrow):
