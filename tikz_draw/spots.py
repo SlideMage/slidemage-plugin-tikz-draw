@@ -33,6 +33,8 @@ def points(shape) -> tuple[tuple[float, float], tuple[float, float]]:
     if isinstance(shape, (Ellipse, TextNote)):      # a text note's: its node's corners, as the editor guesses them
         left, top, right, bottom = shape.box
         a, b = (left, top), (right, bottom)
+    elif isinstance(shape, BlockArrow):             # without its gaps, as it is drawn
+        a, b = shape.ends[:2], shape.ends[2:]
     else:
         a, b = (shape.x1, shape.y1), (shape.x2, shape.y2)
     if getattr(shape, "rotate", 0):

@@ -280,8 +280,9 @@ def drag_handle(shape: Shape, handle: str, x: float, y: float, free: bool = Fals
         if handle == "end":
             return replace(shape, x2=x, y2=y, pin2=None)
         if handle == "head":        # the head's corner: its length back from the point and its width
-            along = (shape.x2 - x) * ux + (shape.y2 - y) * uy
-            across = abs((x - shape.x2) * nx + (y - shape.y2) * ny)
+            tip_x, tip_y = shape.ends[2:]
+            along = (tip_x - x) * ux + (tip_y - y) * uy
+            across = abs((x - tip_x) * nx + (y - tip_y) * ny)
             return replace(shape, head_length=max(MIN_SIZE_MM, along), head=max(MIN_SIZE_MM, 2 * across))
         if handle == "shaft":       # the shaft's side: its width
             across = abs((x - shape.x1) * nx + (y - shape.y1) * ny)
