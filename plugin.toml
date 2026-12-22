@@ -1,6 +1,6 @@
 id = "tikz-draw"
 name = "TikZ drawing"
-version = "1.0.2"
+version = "1.0.3"
 api_version = 1
 requires_slidemage = ">=1.2"
 summary = "Draw shapes, arrows and text on the slide preview; the slide gets plain TikZ you can edit by hand."
