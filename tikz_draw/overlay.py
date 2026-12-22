@@ -41,7 +41,7 @@ from .model import (ANCHORS, DASHES, DASH_LABELS, LABEL_SIDE_LABELS, LINE_SPREAD
                     BlockArrow, Drawing, Ellipse, Pin, Rect, Spot, Style, TextNote, is_shape, line_width, reveal_for, turn_angle, width_pt)
 from .text_dialog import TextDialog
 from .tips import tip_shape
-from .source_block import BlockError, drawing_of, shape_span, with_drawing
+from .source_block import BlockError, drawing_of, shape_at, shape_span, with_drawing
 from .tikz_read import DEFINECOLOR_RE, read_line
 from .tikz_write import CUSTOM_PREFIX, tex_to_text, text_to_tex, wrap_width, write_line, with_custom_color
 
@@ -88,6 +88,8 @@ TEXT_PT = 10        # the preview's text size until the render shows the real on
 SPOT_REACH_MM = 2.5  # a dragged line end this near a point of another shape or of an image is pinned to it
 SPOT_PX = 4         # the ring marking a point of a shape an end can be pinned to
 PIN_WAIT_TIP = "Pinning works once the slide has rendered"
+PIN_LOOP_TIP = "Cannot pin here: that shape is already pinned to this one"
+PIN_LOOP_THROUGH_TIP = "Cannot pin here: that shape is already pinned to this one through another shape"
 PIN_REACH_MM = 3.0  # an arrow end dropped this near a word is pinned to it
 PIN_TIP = ("Pinning is on (P): a line's end dropped on a word, or on a ring of an image or shape, follows it. Hold Ctrl "
            "while dragging to place an end freely")
@@ -450,6 +452,7 @@ class DrawOverlay(QWidget):
         self.hover_word = None                  # the page word under a dragged arrow end (PageWord), to pin it to
         self.hover_image = None                 # the image point a dragged end would be pinned to (image_at)
         self.pin_waits = False                  # a dragged end could be pinned, but the page's words are not in yet
+        self.pin_loop = None                    # the shape under a dragged end that is pinned to the dragged one
         self.hover_spot = None                  # (index, x code, y code, (x, y)): the shape point under a dragged end
         self.spot_targets: list = []            # [(x, y)] the shape points a dragged end can be pinned to
         self.pointer: QPointF | None = None     # where the pointer is while dragging (px)
@@ -900,13 +903,20 @@ class DrawOverlay(QWidget):
     def spot_at(self, index: int, x: float, y: float):
         """The point of another shape nearest (x, y) mm within SPOT_REACH_MM that the end of the shape at `index` can
         be pinned to: (target index, x code, y code, (x, y)); None without one. Also notes all such points
-        (spot_targets) for painting."""
+        (spot_targets) for painting, and a shape at the point that cannot be pinned to because it is (through others)
+        pinned to the dragged one (pin_loop)."""
         found, self.spot_targets = [], []
         for k, target in self.drawing.shapes:
-            if k == index or spots.depends_on(self.drawing, index, k):
+            if k == index:
                 continue
             shown = self.resolved(target)
             if shown is None:
+                continue
+            if spots.depends_on(self.drawing, index, k):
+                points = [spots.spot_point(shown, *code) for code in spots.codes(shown)]
+                if g.hit(shown, x, y, SPOT_REACH_MM) == "edge" or any(math.hypot(px - x, py - y) <= SPOT_REACH_MM for px, py in points):
+                    if self.pin_loop is None or spots.directly_pinned(self.drawing, k, index):
+                        self.pin_loop = k           # of several there, one pinned to it directly: the plainer note
                 continue
             for cx, cy in spots.codes(shown):
                 point = spots.spot_point(shown, cx, cy)
@@ -964,6 +974,24 @@ class DrawOverlay(QWidget):
         span = shape_span(rendered, self.drawing, index) if rendered and index < len(self.drawing.items) else None
         return lambda word: span is not None and span[0] <= word.source[0] and word.source[1] <= span[1]
 
+    def _loop_word(self, index: int, word) -> bool:
+        """Whether the word (or image) stands in the text of a shape that is (through others) pinned to the one at
+        `index`; notes that shape (pin_loop)."""
+        rendered = getattr(self.page, "rendered_text", None) if self.page is not None else None
+        try:
+            holder = shape_at(rendered, self.drawing, *word.source) if rendered else None
+        except BlockError:
+            return False
+        if holder is None or holder == index or not spots.depends_on(self.drawing, index, holder):
+            return False
+        self.pin_loop = holder
+        return True
+
+    def loop_tip(self, index: int) -> str:
+        """Why the shape at `index` cannot be pinned to the one under the pointer (pin_loop)."""
+        direct = spots.directly_pinned(self.drawing, self.pin_loop, index)
+        return PIN_LOOP_TIP if direct else PIN_LOOP_THROUGH_TIP
+
     def word_at(self, x: float, y: float, index: int):
         """The page word an end or side of the shape at `index` dragged to the point (mm) is pinned to: the one
         under it, else the nearest within PIN_REACH_MM (an arrow's tip is usually dropped just below or beside its
@@ -976,7 +1004,8 @@ class DrawOverlay(QWidget):
                 word = find(g.mm_to_pt(x), g.mm_to_pt(y)) if find is not None else None
             except Exception:
                 return None
-            return word if word is not None and word.source is not None and not self._own_word(index)(word) else None
+            return word if word is not None and word.source is not None and not self._own_word(index)(word) \
+                and not self._loop_word(index, word) else None
         px, py = g.mm_to_pt(x), g.mm_to_pt(y)
         reach = g.mm_to_pt(PIN_REACH_MM)
 
@@ -989,7 +1018,8 @@ class DrawOverlay(QWidget):
         if near:
             own = self._own_word(index)
             near = [(d, w) for d, w in near if not own(w)]
-        return min(near, key=lambda pair: pair[0])[1] if near else None
+        word = min(near, key=lambda pair: pair[0])[1] if near else None
+        return word if word is not None and not self._loop_word(index, word) else None
 
     def image_at(self, x: float, y: float, index: int):
         """The point of a page image nearest (x, y) mm within SPOT_REACH_MM that an end or side of the shape at `index`
@@ -1000,7 +1030,7 @@ class DrawOverlay(QWidget):
             return None
         own, near = self._own_word(index), []
         for image in images:
-            if own(image):
+            if own(image) or self._loop_word(index, image):
                 continue
             box = tuple(g.pt_to_mm(v) for v in image.box)
             for anchor in ANCHORS:
@@ -1063,9 +1093,16 @@ class DrawOverlay(QWidget):
                 if (isinstance(pinned, Arrow) or image_anchor is not None) and not pinned.gap and shape.pin1 is None and shape.pin2 is None:
                     pinned = replace(pinned, gap=WORD_GAP_MM)
             pinned = replace(pinned, reveal=pins.inherited_reveal(pinned.reveal, chosen["step"]))
+            chosen["shape"] = pinned
             return drawing.with_item(index, pinned)
 
-        if self.commit(change, lambda d: index, text_change):
+        def select(drawing):        # pinned to a word in another shape's text, it now comes after that shape
+            pinned = chosen.get("shape")
+            held = (getattr(pinned, "pins", None), getattr(pinned, "side_pins", None))
+            return next((k for k, s in drawing.shapes if type(s) is type(pinned)
+                         and (getattr(s, "pins", None), getattr(s, "side_pins", None)) == held), index)
+
+        if self.commit(change, select, text_change):
             self.pin_boxes.setdefault(chosen["name"], box_mm)
             return True
         return False
@@ -1169,7 +1206,7 @@ class DrawOverlay(QWidget):
         """Drop a drag in progress and everything painted for it, changing nothing."""
         self.drag = self.preview = self.band = None
         self.group_preview, self.guides, self.spot_targets = {}, [], []
-        self.hover_word = self.hover_spot = self.hover_image = self.pointer = None
+        self.hover_word = self.hover_spot = self.hover_image = self.pointer = self.pin_loop = None
         self.pin_waits = False
 
     def reload(self) -> None:
@@ -1219,6 +1256,14 @@ class DrawOverlay(QWidget):
         finally:
             self.drawing = old
 
+    def _loops_shown(self, drawing: Drawing) -> Drawing:
+        """The drawing with the shapes whose pins make a loop (written by hand) where they are shown now, so an end
+        that spots.tidy frees stays there."""
+        items = list(drawing.items)
+        for k in spots.looped(drawing):
+            items[k] = self.resolved(items[k]) or items[k]
+        return replace(drawing, items=tuple(items))
+
     def commit(self, change, select=None, text_change=None) -> bool:
         """Apply `change(drawing) -> drawing` to the slide's drawing as one edit; `select(drawing)` picks the shape to
         select afterwards. `text_change(text) -> text` changes the slide's text first (wrapping a word to pin to). A
@@ -1229,7 +1274,7 @@ class DrawOverlay(QWidget):
         def edit(text: str) -> str:
             if text_change is not None:
                 text = text_change(text)
-            return pins.unwrap_unused(with_drawing(text, spots.tidy(change(self._ends_shown(drawing_of(text))))))
+            return pins.unwrap_unused(with_drawing(text, spots.tidy(self._loops_shown(change(self._ends_shown(drawing_of(text)))))))
 
         try:
             text = self.host.edit_slide_text(self.page.slide, edit)
@@ -2084,7 +2129,7 @@ class DrawOverlay(QWidget):
         what = self.drag[0]
         if what in ("handle", "move") and self.press is not None and self._is_click(x, y):
             # A click selects: the shape stays as it is (a click on a pinned line or its end must not unpin it).
-            self.hover_word = self.hover_spot = self.hover_image = None
+            self.hover_word = self.hover_spot = self.hover_image = self.pin_loop = None
             self.spot_targets = []
             return self.drag[1], self.drag[-1]
         if what == "create":
@@ -2103,7 +2148,7 @@ class DrawOverlay(QWidget):
             pinning = DrawOverlay.pin_words != ctrl         # Ctrl does the opposite of the pin button
             can_pin = ((isinstance(shape, (Arrow, BlockArrow)) and handle in ("start", "end"))
                        or word_pinnable(shape))
-            self.hover_spot, self.hover_image, self.spot_targets = None, None, []
+            self.hover_spot, self.hover_image, self.pin_loop, self.spot_targets = None, None, None, []
             if pinning and not shift and isinstance(shape, (Arrow, BlockArrow)) and handle in ("start", "end"):
                 self.hover_spot = self.spot_at(index, x, y)
                 if self.hover_spot is not None:     # the end sits on the other shape's point
@@ -2302,7 +2347,7 @@ class DrawOverlay(QWidget):
         word, self.hover_word = self.hover_word, None
         spot, self.hover_spot, self.spot_targets = self.hover_spot, None, []
         image, self.hover_image = self.hover_image, None
-        self.pin_waits, self.pointer = False, None
+        self.pin_waits, self.pin_loop, self.pointer = False, None, None
         self.drag = self.preview = None
         if result is None:
             self.update()
@@ -2416,8 +2461,9 @@ class DrawOverlay(QWidget):
             self._paint_word(painter, page, self.hover_word)
         if self.spot_targets:
             self._paint_spots(painter, page)
-        if self.pin_waits and self.pointer is not None:
-            self._paint_hint(painter, self.pointer, PIN_WAIT_TIP)
+        hint = self.pin_hint()
+        if hint and self.pointer is not None:
+            self._paint_hint(painter, self.pointer, hint)
         if self.preview is not None:
             self._paint_shape(painter, page, self.preview[1], 230)
         for moved in self.group_preview.values():
@@ -2710,11 +2756,23 @@ class DrawOverlay(QWidget):
             painter.setBrush(color)
             painter.drawEllipse(QPointF(*page.to_px(*chosen)), SPOT_PX + 1, SPOT_PX + 1)
 
+    def pin_hint(self) -> str:
+        """The note beside the pointer while an end is dragged: why it is not pinned where it is; "" when it is, or
+        when there is nothing to pin to."""
+        if self.hover_spot is not None or self.hover_image is not None or self.hover_word is not None:
+            return ""
+        if self.pin_loop is not None and self.drag is not None and self.drag[0] == "handle":
+            return self.loop_tip(self.drag[1])
+        return PIN_WAIT_TIP if self.pin_waits else ""
+
     def _paint_hint(self, painter: QPainter, at: QPointF, text: str) -> None:
         """A small note beside the pointer."""
         theme = self.host.theme()
         metrics = painter.fontMetrics()
         box = QRectF(at.x() + 16, at.y() + 16, metrics.horizontalAdvance(text) + 12, metrics.height() + 6)
+        box.moveLeft(max(0.0, min(box.left(), self.width() - box.width() - 1)))         # whole, also at the edges
+        if box.bottom() > self.height() - 1:
+            box.moveBottom(at.y() - 8)
         painter.setPen(QPen(QColor(theme.line), 1))
         painter.setBrush(QColor(theme.surface))
         painter.drawRoundedRect(box, 4, 4)

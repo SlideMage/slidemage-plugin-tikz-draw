@@ -401,3 +401,40 @@ def test_the_drawing_tools_have_a_cross_cursor(overlay):
                         ("select", Qt.CursorShape.ArrowCursor)):
         widget.set_tool(tool)
         assert widget.cursor().shape() == shape, tool
+
+
+def test_an_end_pinned_to_a_word_of_the_drawings_own_text_is_written_after_it_and_a_loop_is_refused(qapp):
+    """Slide yiz (user, 2026-12-22): the arrow comes after the text whose word it is pinned to, and stays selected; a
+    shape is not pinned to a word of a shape that is pinned to it, and a note says why."""
+    from tikz_draw.overlay import PIN_LOOP_TIP
+
+    arrow, box = BlockArrow(5, 60, 50, 60), Rect(100, 60, 130, 80, text="Label")
+    text = with_drawing(TEXT, drawing_of(TEXT).adding(arrow).adding(box))
+    widget, host = pinned_overlay(qapp, text, [word(text, "Label", 110)])
+    try:
+        x0, y0, x1, y1 = (g.pt_to_mm(v) for v in widget.page.words[0].box)
+        widget.selected = 0
+        drag(widget, px(50, 60), px(x0 + 0.5, (y0 + y1) / 2))
+        items = drawing_of(host.text).items
+        assert [type(i).__name__ for i in items] == ["Rect", "BlockArrow"] and items[1].pin2 == Pin("tdw1", "west")
+        assert host.text.index("\\SMTikzword{tdw1}{Label}") < host.text.index("(tdw1.west)")
+        assert widget.selected == 1
+
+        # Now the arrow has a text of its own: the box's corner cannot go on a word of it.
+        widget.commit(lambda d: d.with_item(1, replace(d.items[1], text="Arrow")))
+        rendered = host.text
+        words = [word(rendered, "Label", 110), word(rendered, "Arrow", 20)]
+        again = page(rendered=rendered)
+        again.words = tuple(words)
+        widget.context.words = words
+        widget._page_changed(again)
+        x0, y0, x1, y1 = (g.pt_to_mm(v) for v in words[1].box)
+        widget.selected = 0
+        QTest.mousePress(widget, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, px(100, 80))
+        QTest.mouseMove(widget, px(x0 + 1, y1 - 1))
+        assert widget.pin_hint() == PIN_LOOP_TIP and widget.hover_word is None
+        QTest.mouseRelease(widget, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, px(x0 + 1, y1 - 1))
+        assert not any(drawing_of(host.text).items[0].side_pins) and "{Arrow}" in host.text.replace("SMTikzword{tdw2}", "")
+        assert "SMTikzword{tdw2}" not in host.text
+    finally:
+        widget.close()

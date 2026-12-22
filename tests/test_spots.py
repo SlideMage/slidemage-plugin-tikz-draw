@@ -4,10 +4,12 @@
 drawing valid TikZ, and in the overlay."""
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 
 from tikz_draw import spots
-from tikz_draw.model import Arrow, BlockArrow, Drawing, Ellipse, Pin, Rect, Reveal, Spot, Unknown
+from tikz_draw.model import Arrow, BlockArrow, Drawing, Ellipse, Pin, Rect, Reveal, Spot, TextNote, Unknown
 from tikz_draw.tikz_read import read_line
 from tikz_draw.tikz_write import write_line
 
@@ -71,7 +73,7 @@ def test_tidy_orders_frees_renames_and_keeps_steps():
 # -- in the overlay -----------------------------------------------------------------------------------------------
 
 QtWidgets = pytest.importorskip("PySide6.QtWidgets")
-from tikz_draw.overlay import DrawOverlay  # noqa: E402
+from tikz_draw.overlay import PIN_LOOP_THROUGH_TIP, PIN_LOOP_TIP, DrawOverlay  # noqa: E402
 from tikz_draw.source_block import drawing_of, with_drawing  # noqa: E402
 from test_overlay import SLIDE, Context, Host, drag, page, px, qapp as qapp  # noqa: E402,F401
 
@@ -147,3 +149,72 @@ def test_a_shape_cannot_be_pinned_to_one_pinned_to_it(drawn):
     widget.selected = 1
     widget.spot_at(1, 0, 0)
     assert len(widget.spot_targets) == 9 + 9        # the rectangle's and the ellipse's, not the second line's
+
+
+def test_a_shape_comes_after_the_shape_whose_words_it_is_pinned_to():
+    """Slide yiz (user, 2026-12-22): a block arrow pinned to a word of the drawing's own text was written before that
+    text, and TeX stopped with "No shape named `tdw1' is known"."""
+    note = TextNote(40, 50, "\\SMTikzword{tdw1}{Publish} or perish")
+    arrow = BlockArrow(5, 50, 20, 50, pin2=Pin("tdw1", "west"))
+    assert spots.tidy(Drawing((arrow, note))).items == (note, arrow)
+    assert spots.tidy(Drawing((note, arrow))).items == (note, arrow)
+    label = Rect(60, 40, 90, 60, text="A \\SMTikzword{tdw2}{box}")
+    box = Rect(10, 40, 40, 60, side_pins=(None, Pin("tdw2", "north"), None, None))
+    assert spots.tidy(Drawing((box, label))).items == (label, box)
+    slide_word = Arrow(0, 0, 5, 5, pin2=Pin("tdw9", "west"))
+    assert spots.tidy(Drawing((slide_word, note))).items == (slide_word, note)       # a word of the slide: any order
+    late = replace(note, reveal=Reveal(2))
+    assert spots.tidy(Drawing((arrow, late))).items[1].reveal == Reveal(2)           # not before the word is there
+
+
+def test_only_the_pins_that_make_a_loop_through_words_are_freed():
+    one = Arrow(0, 0, 10, 10, pin1=Pin("tdw8", "south"), pin2=Pin("tdw2", "west"), text="\\SMTikzword{tdw1}{One}")
+    two = Arrow(5, 5, 20, 20, pin2=Pin("tdw1", "west"), text="\\SMTikzword{tdw2}{Two}")
+    drawing = Drawing((one, two))
+    assert spots.looped(drawing) == {0: {"tdw2"}, 1: {"tdw1"}}
+    assert spots.depends_on(drawing, 0, 1) and spots.directly_pinned(drawing, 1, 0)
+    first, second = spots.tidy(drawing).items
+    assert first.pins == (Pin("tdw8", "south"), None) and second.pins == (None, None)
+    own = Arrow(0, 0, 10, 10, pin2=Pin("tdw1", "west"), text="\\SMTikzword{tdw1}{Own}")
+    assert spots.tidy(Drawing((own,))).items[0].pin2 is None
+
+
+def _hint_at(widget, start, end):
+    """The note beside the pointer while the handle at `start` is held at `end`."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    none = Qt.KeyboardModifier.NoModifier
+    QTest.mousePress(widget, Qt.MouseButton.LeftButton, none, start)
+    QTest.mouseMove(widget, end)
+    widget.grab()                                   # painted without an error
+    hint = widget.pin_hint()
+    QTest.mouseRelease(widget, Qt.MouseButton.LeftButton, none, end)
+    return hint
+
+
+def test_a_note_says_why_an_end_cannot_be_pinned_to_a_shape_pinned_to_it(qapp):
+    """The user's wish (2026-12-22): pinning that would make a loop is refused with a note beside the pointer."""
+    rect = Rect(10, 10, 40, 30, name="tds1")
+    one = Arrow(60, 60, 90, 60, pin1=Spot("tds1", "b", "b"), name="tds2")
+    two = Arrow(100, 70, 130, 70, pin1=Spot("tds2", "b", "b"), name="tds3")
+    three = Arrow(150, 20, 150, 60, pin1=Spot("tds3", "b", "b"))
+    host = Host(with_drawing(SLIDE, Drawing((rect, one, two, three))))
+    widget = DrawOverlay(host, Context(page()))
+    widget.resize(800, 450)
+    widget.show()
+    try:
+        before = host.text
+        widget.selected = 1
+        assert _hint_at(widget, px(90, 60), px(130, 71)) == PIN_LOOP_TIP              # the second line's end
+        line = drawing_of(host.text).items[1]
+        assert line.pin2 is None and (line.x2, line.y2) == (130, 71) and before != host.text      # placed freely
+        assert widget.pin_hint() == ""                                                 # gone with the drag
+        widget.selected = 1
+        assert _hint_at(widget, px(130, 71), px(150, 60)) == PIN_LOOP_THROUGH_TIP      # the third's, through the second
+        widget.selected = 1
+        assert _hint_at(widget, px(150, 60), px(70, 80)) == ""                         # nowhere near a shape
+        widget.selected = 3
+        assert _hint_at(widget, px(150, 60), px(10, 11)) == ""                         # a pin that works
+        assert drawing_of(host.text).items[3].pin2 == Spot("tds1", "a", "a")
+    finally:
+        widget.close()

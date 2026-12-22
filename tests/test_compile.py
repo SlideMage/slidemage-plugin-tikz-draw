@@ -652,3 +652,19 @@ def test_shapes_pinned_to_images_meet_them_however_the_slide_places_them(render)
         length = math.hypot(west[0] - at[0], west[1] - at[1])
         tip = [w + (a - w) * 2 / length for w, a in zip(west, at)]
         assert min(math.hypot(p.x * MM - tip[0], p.y * MM - tip[1]) for p in outline) < 0.3
+
+
+def test_an_arrow_pinned_to_a_word_of_the_drawings_own_text_compiles_and_meets_it(render):
+    """Slide yiz (user, 2026-12-22): written before the text, the arrow stopped TeX (no shape named tdw1)."""
+    from tikz_draw import spots
+    from tikz_draw.model import BlockArrow, Pin, TextNote
+    red = Style(fill="c_custom_red", thickness="line width=0pt")
+    drawing = spots.tidy(Drawing((
+        BlockArrow(20, 70, 0, 0, 1, 3, 2, red, pin2=Pin("tdw1", "west")),
+        TextNote(80, 55, "\\bfseries \\SMTikzword{tdw1}{Publish} or Perish", Style(color="black"), text_size="Large"))))
+    (drawings, words), = render(with_drawing(SLIDE, drawing))
+    (x0, y0, _, y1), = [[v * MM for v in w[:4]] for w in words if w[4] == "Publish"]
+    points = [p for d in drawings if d.get("fill") and near(d["fill"], RED) for item in d["items"] if item[0] == "l"
+              for p in item[1:]]
+    tip = max(points, key=lambda p: p.x)
+    assert abs(tip.x * MM - x0) < 1 and y0 < tip.y * MM < y1

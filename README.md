@@ -137,8 +137,9 @@ an example of what it draws, style and steps, pinning, and turning, arranging an
   the node's corners, so the line meets the text where TikZ sets it: `\node[align=center] (tds1) at (60,40) {...}
   (tds1.north west) coordinate (tds1-a) (tds1.south east) coordinate (tds1-b);`. TikZ knows a coordinate only once its shape
   is drawn, so a pinned shape is kept after the shapes it is pinned to in the drawing order, and on no reveal step
-  they are not drawn on. Deleting a shape frees the ends pinned to it where they were; a shape cannot be pinned to one
-  that is (through others) pinned to it. Pinning to words takes second place: a shape's point near the end wins. The
+  they are not drawn on. The same goes for a word in another shape's text or label. Deleting a shape frees the ends pinned to it where they were; a shape cannot be pinned to one
+  that is (through others) pinned to it, or to a word of its text: a note beside the pointer says so, and the end is
+  placed freely. Pinning to words takes second place: a shape's point near the end wins. The
   pin button, Ctrl and Shift work as for words. A rectangle's or ellipse's own handles pin only to words and
   images.
 - **Slides with pauses:** when `\pause` or `\conditionalpause[...]` comes before the drawing, its block starts with
