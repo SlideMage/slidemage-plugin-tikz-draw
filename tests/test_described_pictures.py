@@ -158,3 +158,11 @@ def test_the_context_menu_offers_it(boxes):
     widget.make_picture()
     labels = [a.text() for a in widget.context_menu().actions()]
     assert "Take out of the picture" in labels
+
+
+def test_the_box_around_the_block_is_not_copied_into_a_picture_rendered_on_its_own():
+    """SlideMage copies the frame's lines that start with a definition into that render; the box would not close there."""
+    tikz_render = pytest.importorskip("slidemage.tikz_render")
+    slide = "\\begin{standardframe}{T}\n\t\\def\\x{1}\n\tText.\n\\end{standardframe}\n"
+    text = with_drawing(slide, Drawing((Rect(20, 30, 60, 50, illustration="a-tikz"),)))
+    assert tikz_render.frame_definitions(text, "a-tikz") == "\\def\\x{1}\n"

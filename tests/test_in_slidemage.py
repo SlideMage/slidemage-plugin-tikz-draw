@@ -22,6 +22,7 @@ from PySide6.QtCore import QCoreApplication, QEvent, QPoint, Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
+from tikz_draw.tikz_write import BOX_CLOSING  # noqa: E402
 from slidemage import background_renders, preview_target  # noqa: E402
 from slidemage.plugins import session  # noqa: E402
 from slidemage.plugins.manifest import read_manifest  # noqa: E402
@@ -112,4 +113,4 @@ def test_a_rectangle_drawn_over_the_preview_lands_in_the_slide(pane, monkeypatch
     text = path.read_text(encoding="utf-8")
     assert "\t\t\\draw[line width=1pt] (20,30) rectangle (60,50);" in text
     assert text.startswith("\\setSlideVersion{1-0-0+}\n\\begin{standardframe}{T}\n\tText.\n\t% TikZ drawing")
-    assert text.endswith("\\end{tikzpicture}}\n\\end{standardframe}\n")     # last in the frame: on top
+    assert text.endswith("\\end{tikzpicture}}\n\t" + BOX_CLOSING + "\n\\end{standardframe}\n")     # last in the frame: on top

@@ -184,6 +184,7 @@ One block per slide, at the end of the frame (typeset last, so it lies on top):
 \begin{standardframe}{Title}
 	...
 	% TikZ drawing (the TikZ drawing plugin reads and writes this block; plain TikZ, edit freely)
+	\relax\edef\tdrawskip{\the\lastskip}\unskip\ifhmode\nobreak\else\edef\tdrawdepth{\the\prevdepth}\nointerlineskip\fi\hbox to 0pt{%  a box without size: the drawing moves nothing on the slide
 	\vbox to 0pt{\vss\begin{tikzpicture}[remember picture, overlay,
 			shift={(current page.north west)}, x=1mm, y=-1mm, c_custom_red, thick]
 		\draw (20,30) rectangle (60,50);
@@ -192,6 +193,7 @@ One block per slide, at the end of the frame (typeset last, so it lies on top):
 		\deckonly<1>[instructor]{\draw (120,60) rectangle (150,80);}
 		\draw[-{Stealth}] (20,70) -- (tdw1.south);
 	\end{tikzpicture}}
+	\hss}\ifhmode\hskip\tdrawskip\else\vskip\tdrawskip\prevdepth\tdrawdepth\fi\ignorespaces
 \end{standardframe}
 ```
 
@@ -199,17 +201,22 @@ A line pinned to a word ends at a node instead of a coordinate: the word is wrap
 `\SMTikzword{tdw1}{costs}` in the slide's text, which typesets it as the node `tdw1` (`remember picture`, so the
 block can point at it; the final position needs a second LaTeX run, which latexmk does).
 
-The block takes no room on the slide. Coordinates are millimeters from the top-left corner, y pointing down. A line
+The block takes no room on the slide: the lines after the comment and at the end put it in a box without size and give
+back the spacing before it, so the slide's content stays where it was, after text, a picture or a list alike. A block
+written by version 1.0.2 or earlier has no such lines; it is read as before and keeps its form (cut all its
+shapes and paste them again to get them). Coordinates are millimeters from the top-left corner, y pointing down. A line
 the plugin does not understand is kept as it is, and a line you edited is rewritten only when you change that shape.
 A comment after a shape's line (`... ;  % note`) is kept with it, also when the shape changes.
 A custom color gets a `\definecolor{tdraw-RRGGBB}{HTML}{RRGGBB}` line, kept while a shape uses it. If the opening
-of the block is changed beyond recognition, the plugin leaves the slide alone and says so.
+of the block is changed beyond recognition, the plugin leaves the slide alone and says so. A comment that only starts
+with the same words, such as a slide's own header, is not taken for the block.
 
 Shapes combined into a picture with a description go into a `tikzillustration` of their own, between the comment line
 and the picture of the other shapes, with the same options (a custom color they use is defined in it again):
 
 ```latex
 	% TikZ drawing (the TikZ drawing plugin reads and writes this block; plain TikZ, edit freely)
+	\relax\edef\tdrawskip{\the\lastskip}\unskip\ifhmode\nobreak\else\edef\tdrawdepth{\the\prevdepth}\nointerlineskip\fi\hbox to 0pt{%  a box without size: the drawing moves nothing on the slide
 	\vbox to 0pt{\vss\begin{tikzillustration}[remember picture, overlay,
 			shift={(current page.north west)}, x=1mm, y=-1mm, c_custom_red, thick]{1pn-tikz}
 		\draw (20,30) rectangle (60,50);
@@ -219,6 +226,7 @@ and the picture of the other shapes, with the same options (a custom color they 
 			shift={(current page.north west)}, x=1mm, y=-1mm, c_custom_red, thick]
 		\draw (95,40) ellipse [x radius=15, y radius=8];
 	\end{tikzpicture}}
+	\hss}\ifhmode\hskip\tdrawskip\else\vskip\tdrawskip\prevdepth\tdrawdepth\fi\ignorespaces
 ```
 
 ### Layout
@@ -253,6 +261,8 @@ system's clipboard alone.
 - `test_text_dashes.py`: text in shapes and line styles, written, read, set from the palette and painted.
 - `test_spots.py`: ends on other shapes' points written and read, the drawing kept valid (order, freed ends, names,
   steps), and pinning by dragging.
+- `test_compile_in_place.py`: slides typeset without and with a new block (skipped without latexmk and lualatex):
+  their images, words and lines stay where they were.
 - `test_smoke.py`, `test_in_slidemage.py`: SlideMage's own loader, a real Preview pane and the real host; a drag
   lands in the slide file.
 - `test_compile.py`: the block through real LuaLaTeX, by SlideMage's own preview render (skipped without latexmk

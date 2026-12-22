@@ -363,8 +363,21 @@ def body_lines(drawing: Drawing) -> list[str]:
     return [f"\\definecolor{{{name}}}{{HTML}}{{{rgb}}}" for name, rgb in used] + lines
 
 
+# The box around a new block's pictures. It has no size, and it leaves the list it stands in as it was: the space
+# before it (an interword space in a paragraph, a list's skip between paragraphs) goes behind it, and between
+# paragraphs it adds no line skip and gives back \prevdepth. The bare \vbox is as wide as the line, so after text or
+# an inline picture it made a line of its own and moved the slide's content (user, 2026-12-22). Values are kept in
+# macros, not registers: a "\skip0" would leave its 0 in SlideMage's transcript.
+# "\relax" comes first because SlideMage copies a line that starts with a definition into the render of a described
+# picture on its own (tikz_render.frame_definitions), where this box would never close.
+BOX_OPENING = ("\\relax\\edef\\tdrawskip{\\the\\lastskip}\\unskip\\ifhmode\\nobreak\\else\\edef\\tdrawdepth{\\the\\prevdepth}"
+               "\\nointerlineskip\\fi\\hbox to 0pt{%  a box without size: the drawing moves nothing on the slide")
+BOX_CLOSING = "\\hss}\\ifhmode\\hskip\\tdrawskip\\else\\vskip\\tdrawskip\\prevdepth\\tdrawdepth\\fi\\ignorespaces"
+
+
 def new_block(drawing: Drawing, indent: str = "\t") -> str:
-    """The whole block for a slide that has none: the comment line, the picture, the body, indented by `indent`
+    """The pictures' part of the block for a slide that has none: the comment line, the picture, the body (source_block.py puts
+    BOX_OPENING and BOX_CLOSING around the pictures), indented by `indent`
     (the frame's content indentation); no line break at the end."""
     inner = indent + "\t"
     lines = [indent + COMMENT, f"{indent}\\vbox to 0pt{{\\vss\\begin{{tikzpicture}}[{OPTIONS}",

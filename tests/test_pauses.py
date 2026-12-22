@@ -18,7 +18,7 @@ def test_a_block_after_pauses_is_on_every_step_and_reads_back():
     text = with_drawing(PAUSED, drawing)
     lines = text.split("\n")
     comment = next(k for k, line in enumerate(lines) if "% TikZ drawing" in line)
-    assert lines[comment + 1].strip().startswith("\\onslide<1->")
+    assert lines[comment + 2].strip().startswith("\\onslide<1->")
     assert drawing_of(text) == drawing
     assert with_drawing(text, drawing) == text                         # written once
     assert with_drawing(text, Drawing()) == PAUSED                     # and gone with the block
