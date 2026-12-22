@@ -6,6 +6,9 @@ and keeping the drawing valid TikZ. Pure Python, no Qt.
 A shape another one is pinned to writes its two points as named coordinates, and TikZ knows a coordinate only once
 the shape that names it has been drawn; so `tidy` puts every shape after the shapes it is pinned to, frees ends whose
 shape is gone, drops names nothing uses, and keeps a pinned shape off the reveal steps its target is not drawn on.
+The same holds for a word in a shape's own text (\\SMTikzword{tdw1}{...} in a text note, a box or a line's label): its
+node is known once that shape has been drawn. Two shapes that need each other (a loop) cannot be drawn in any order;
+the editor does not offer such a pin, and `tidy` frees the ends that make one.
 """
 from __future__ import annotations
 
@@ -14,6 +17,7 @@ from dataclasses import replace
 
 from .illustrations import ordered, self_contained
 from .model import Arrow, BlockArrow, Drawing, Ellipse, Rect, Reveal, Spot, TextNote, turned
+from .pins import MARK_RE, WRAPPER_RE
 
 BOX_CODES = tuple((x, y) for y in ("a", "m", "b") for x in ("a", "m", "b"))      # corners, middles, center
 LINE_CODES = (("a", "a"), ("m", "m"), ("b", "b"))                                 # ends and middle
@@ -78,10 +82,49 @@ def spot_pins(shape) -> list[Spot]:
     return [p for p in getattr(shape, "pins", ()) if isinstance(p, Spot)]
 
 
+def _needed(item) -> set[str]:
+    """The names of the shapes, words and images the item's ends and sides are pinned to."""
+    return {p.name for p in (*getattr(item, "pins", ()), *getattr(item, "side_pins", ())) if p is not None}
+
+
+def _where(items) -> dict[str, int]:
+    """name -> the index of the item that draws it: a shape's own name, and the named words in its text."""
+    found: dict[str, int] = {}
+    for k, item in enumerate(items):
+        text = getattr(item, "text", None) or ""
+        for name in (getattr(item, "name", None), *(m.group(1) for r in (WRAPPER_RE, MARK_RE) for m in r.finditer(text))):
+            if name:
+                found.setdefault(name, k)
+    return found
+
+
+def directly_pinned(drawing: Drawing, index: int, target: int) -> bool:
+    """Whether the shape at `index` is itself pinned to the one at `target` or to a word in its text."""
+    where = _where(drawing.items)
+    return any(where.get(name) == target for name in _needed(drawing.items[index]))
+
+
+def looped(drawing: Drawing) -> dict[int, set[str]]:
+    """index -> the names its ends or sides are pinned to that make a loop: drawn by the item itself (a word of its
+    own text) or by one that is, through others, pinned to it."""
+    where = _where(drawing.items)
+    found = {k: {n for n in _needed(item) if n in where and depends_on(drawing, k, where[n])}
+             for k, item in enumerate(drawing.items)}
+    return {k: names for k, names in found.items() if names}
+
+
+def _unpinned(shape, names: set[str]):
+    """The shape with its ends and sides pinned to one of `names` free, where the editor last showed them."""
+    changes = {key: None for key in ("pin1", "pin2") if getattr(getattr(shape, key, None), "name", None) in names}
+    if any(p is not None and p.name in names for p in getattr(shape, "side_pins", ())):
+        changes["side_pins"] = tuple(None if p is not None and p.name in names else p for p in shape.side_pins)
+    return replace(shape, **changes)
+
+
 def depends_on(drawing: Drawing, index: int, target: int) -> bool:
-    """Whether the shape at `index` is (through other shapes) the one at `target` is pinned to: pinning `index`'s end
-    to `target` would make a loop TikZ cannot draw."""
-    names = {s.name: i for i, s in drawing.shapes if getattr(s, "name", None)}
+    """Whether the shape at `target` is (through other shapes) pinned to the one at `index`, or to a word in its text:
+    pinning `index`'s end to `target` would make a loop TikZ cannot draw."""
+    names = _where(drawing.items)
     seen, todo = set(), [target]
     while todo:
         k = todo.pop()
@@ -90,7 +133,7 @@ def depends_on(drawing: Drawing, index: int, target: int) -> bool:
         if k in seen:
             continue
         seen.add(k)
-        todo += [names[p.name] for p in spot_pins(drawing.items[k]) if p.name in names]
+        todo += [names[n] for n in _needed(drawing.items[k]) if n in names]
     return False
 
 
@@ -127,27 +170,26 @@ def tidy(drawing: Drawing) -> Drawing:
             own = items[i].name
             items[i] = _freed(items[i], lambda p: p.name not in names or p.name == own
                               or (p.x, p.y) not in codes(named[p.name]))
-    # Every shape after the shapes it is pinned to; one caught in a loop is freed.
+    # Every shape after the shapes it is pinned to and those whose words it is pinned to; the ends that make a loop
+    # are freed first, so an order exists.
+    for k, loop in looped(replace(drawing, items=tuple(items))).items():
+        items[k] = _unpinned(items[k], loop)
     for _ in range(len(items) ** 2 + 1):
-        where = {item.name: k for k, item in enumerate(items) if getattr(item, "name", None)}
-        late = next(((k, max(where[p.name] for p in spot_pins(item))) for k, item in enumerate(items)
-                     if spot_pins(item) and max(where[p.name] for p in spot_pins(item)) > k), None)
+        where = _where(items)
+        late = next(((k, after) for k, item in enumerate(items)
+                     if (after := max((where[n] for n in _needed(item) if n in where), default=-1)) > k), None)
         if late is None:
             break
         k, after = late
         items.insert(after, items.pop(k))           # just after the last shape it is pinned to
-    else:
-        for k, item in enumerate(items):
-            if spot_pins(item):
-                items[k] = _freed(item, lambda p: True)
     # A shape pinned to one that is not drawn on some of its steps takes that shape's steps.
-    where = {item.name: k for k, item in enumerate(items) if getattr(item, "name", None)}
+    where = _where(items)
     last = 1 + max([n for item in items if getattr(item, "reveal", None) for r in item.reveal.ranges
                     for n in r if n is not None] or [1])
     for k, item in enumerate(items):
-        for spot in spot_pins(item):
-            target = items[where[spot.name]]
-            if target.reveal is not None and target.reveal.macro != "visible" \
+        for name in sorted(_needed(item) & where.keys()):
+            target = items[where[name]]
+            if getattr(target, "reveal", None) is not None and target.reveal.macro != "visible" \
                     and not _steps(item.reveal, last) <= _steps(target.reveal, last):
                 item = replace(item, reveal=target.reveal)
         items[k] = item

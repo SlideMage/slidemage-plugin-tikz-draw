@@ -163,6 +163,17 @@ def item_spans(text: str) -> list[tuple[int, int] | None]:
     return spans
 
 
+def shape_at(rendered: str, drawing: Drawing, start: int, end: int) -> int | None:
+    """The index of the shape of `drawing` (the slide's drawing now) whose line holds rendered[start:end] in the text
+    the page on show was typeset from (shape_span); None for a place outside the drawing."""
+    found = find(rendered) if COMMENT_PREFIX in rendered else None
+    if found is None or not (found.start <= start and end <= found.end):
+        return None
+    old, lines = found.drawing.items, item_spans(rendered)         # read once: this runs while the pointer moves
+    spans = ((k, _shape_span(old, lines, drawing, k)) for k, _ in drawing.shapes)
+    return next((k for k, span in spans if span is not None and span[0] <= start and end <= span[1]), None)
+
+
 def shape_span(rendered: str, drawing: Drawing, index: int) -> tuple[int, int] | None:
     """Where the line of the shape at `index` of `drawing` (the slide's drawing now) is in `rendered`, the text the
     page on show was typeset from, which may be older: the shape of the same kind and text there (the second of two
@@ -171,6 +182,11 @@ def shape_span(rendered: str, drawing: Drawing, index: int) -> tuple[int, int] |
         old, spans = drawing_of(rendered).items, item_spans(rendered)
     except BlockError:
         return None
+    return _shape_span(old, spans, drawing, index)
+
+
+def _shape_span(old, spans, drawing: Drawing, index: int) -> tuple[int, int] | None:
+    """shape_span for the items `old` of the older text and their lines `spans`."""
     shape = drawing.items[index]
 
     def alike(item) -> bool:
